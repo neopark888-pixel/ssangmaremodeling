@@ -1,0 +1,2282 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>쌍마판넬 사무실 시뮬레이터</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700&display=swap');
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden;
+      font-family: 'Noto Sans KR', system-ui, -apple-system, sans-serif;
+      background: #f1f5f9;
+      color: #0f172a;
+    }
+    canvas { touch-action: none; display: block; }
+    .tool-btn {
+      display: flex; align-items: center; gap: 0.45rem;
+      width: 100%; padding: 0.5rem 0.65rem;
+      border-radius: 0.6rem; border: 1px solid #e2e8f0;
+      background: #ffffff; color: #1e293b;
+      font-size: 0.78rem; font-weight: 500;
+      transition: all 0.15s ease; cursor: pointer;
+    }
+    .tool-btn:hover { background: #f8fafc; border-color: #cbd5e1; }
+    .tool-btn.active {
+      background: #0f172a; color: #ffffff; border-color: #0f172a;
+      box-shadow: 0 2px 6px rgba(15,23,42,0.18);
+    }
+    .pill-btn {
+      padding: 0.38rem 0.7rem; border-radius: 0.55rem;
+      font-size: 0.76rem; font-weight: 600;
+      border: 1px solid #cbd5e1; background: #fff; color: #1e293b;
+      cursor: pointer; white-space: nowrap; transition: all 0.15s;
+    }
+    .pill-btn:hover { background: #f8fafc; }
+    .pill-btn.active { background: #0f172a; color: #fff; border-color: #0f172a; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    input[type="number"]::-webkit-inner-spin-button { opacity: 1; }
+  </style>
+</head>
+<body class="flex flex-col h-screen w-screen overflow-hidden">
+
+  <!-- 상단 고정 헤더 -->
+  <header class="flex items-center justify-between gap-2 px-2.5 sm:px-3.5 h-14 bg-white border-b border-slate-200 shrink-0 z-30">
+    <!-- 좌측 고정: 초기화(리셋) + 타이틀 -->
+    <div class="flex items-center gap-2 shrink-0">
+      <button id="btnResetAll" class="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 active:scale-95 text-white text-xs font-bold shadow-sm cursor-pointer whitespace-nowrap">
+        초기화(리셋)
+      </button>
+      <div class="flex items-center gap-2">
+        <div class="w-8 h-8 rounded-lg bg-slate-900 text-white font-bold text-[11px] flex items-center justify-center shrink-0">쌍마</div>
+        <div class="hidden md:block leading-tight">
+          <div class="text-sm font-bold text-slate-900">쌍마판넬 사무실 시뮬레이터</div>
+          <div class="text-[10px] text-slate-500">2D 평면도 CAD 편집 &amp; 3D 건축 모형 뷰어</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 중앙: 층 탭 / +층 추가 / 아래층 겹쳐보기 -->
+    <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1 px-1">
+      <div id="floorTabs" class="flex items-center gap-1"></div>
+      <button id="btnAddFloor" class="pill-btn text-slate-700">+ 층 추가</button>
+      <label class="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-medium text-slate-700 cursor-pointer whitespace-nowrap">
+        <input id="chkOverlayBelow" type="checkbox" class="accent-slate-900 w-3.5 h-3.5" />
+        아래층 겹쳐보기
+      </label>
+    </div>
+
+    <!-- 우측: 2D/3D 전환 + 저장/불러오기/PNG -->
+    <div class="flex items-center gap-1.5 shrink-0">
+      <div class="flex bg-slate-100 p-0.5 rounded-lg border border-slate-200">
+        <button id="btnView2D" class="px-2.5 py-1 rounded-md text-xs font-semibold bg-white text-slate-900 shadow-sm cursor-pointer">2D 평면도</button>
+        <button id="btnView3D" class="px-2.5 py-1 rounded-md text-xs font-semibold text-slate-600 cursor-pointer">3D 뷰어</button>
+      </div>
+      <button id="btnSaveJson" class="hidden sm:inline-flex pill-btn">JSON 저장</button>
+      <button id="btnLoadJson" class="hidden sm:inline-flex pill-btn">불러오기</button>
+      <button id="btnExportPng" class="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer whitespace-nowrap">PNG 저장</button>
+    </div>
+  </header>
+
+  <!-- 메인 작업 영역 -->
+  <div class="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden relative">
+
+    <!-- 좌측 도구 모음 (모바일은 상단 가로 스크롤) -->
+    <aside class="w-full lg:w-48 bg-white border-b lg:border-b-0 lg:border-r border-slate-200 shrink-0 z-20 overflow-x-auto lg:overflow-y-auto no-scrollbar">
+      <div class="flex lg:flex-col gap-1.5 p-2 min-w-max lg:min-w-0">
+        <div class="hidden lg:block text-[10px] font-bold text-slate-400 px-1 pt-0.5">편집 도구</div>
+        <button data-tool="select" class="tool-btn active whitespace-nowrap"><span>↖</span><span>선택 / 이동</span></button>
+        <button data-tool="move-floor" class="tool-btn whitespace-nowrap"><span>✥</span><span>현재 층 전체 이동</span></button>
+        <button data-tool="pan" class="tool-btn whitespace-nowrap"><span>✋</span><span>화면 이동</span></button>
+
+        <div class="hidden lg:block text-[10px] font-bold text-slate-400 px-1 pt-2">공간 추가</div>
+        <button data-tool="add-사무실" class="tool-btn whitespace-nowrap"><span>🏢</span><span>사무실</span></button>
+        <button data-tool="add-임원실" class="tool-btn whitespace-nowrap"><span>💼</span><span>임원실</span></button>
+        <button data-tool="add-회의실" class="tool-btn whitespace-nowrap"><span>👥</span><span>회의실</span></button>
+        <button data-tool="add-화장실" class="tool-btn whitespace-nowrap"><span>🚻</span><span>화장실</span></button>
+        <button data-tool="add-창고" class="tool-btn whitespace-nowrap"><span>📦</span><span>창고</span></button>
+        <button data-tool="add-기둥" class="tool-btn whitespace-nowrap"><span>⬛</span><span>기둥</span></button>
+        <button data-tool="add-복도" class="tool-btn whitespace-nowrap"><span>🚶</span><span>복도</span></button>
+        <button data-tool="add-계단실" class="tool-btn whitespace-nowrap"><span>🪜</span><span>계단</span></button>
+        <button data-tool="add-엘리베이터" class="tool-btn whitespace-nowrap"><span>🛗</span><span>엘리베이터</span></button>
+        <button data-tool="add-L방" class="tool-btn whitespace-nowrap"><span>📐</span><span>ㄱ자 방</span></button>
+
+        <div class="hidden lg:block text-[10px] font-bold text-slate-400 px-1 pt-2">가벽 &amp; 문</div>
+        <button data-tool="wall" class="tool-btn whitespace-nowrap"><span>🧱</span><span>가벽 그리기</span></button>
+        <button data-tool="partition" class="tool-btn whitespace-nowrap"><span>🪟</span><span>파티션 (1.2m)</span></button>
+        <button data-tool="door-swing" class="tool-btn whitespace-nowrap"><span>🚪</span><span>여닫이문</span></button>
+        <button data-tool="door-double" class="tool-btn whitespace-nowrap"><span>⛩️</span><span>양개문</span></button>
+        <button data-tool="door-slide" class="tool-btn whitespace-nowrap"><span>↔️</span><span>미닫이문</span></button>
+
+        <div class="hidden lg:block text-[10px] font-bold text-slate-400 px-1 pt-2">배경 &amp; 작업</div>
+        <button id="btnBgImage" class="tool-btn whitespace-nowrap"><span>🖼️</span><span>배경 도면</span></button>
+        <button id="btnUndo" class="tool-btn whitespace-nowrap"><span>↩️</span><span>실행취소</span></button>
+        <button id="btnRedo" class="tool-btn whitespace-nowrap"><span>↪️</span><span>다시실행</span></button>
+        <button id="btnSaveJsonMobile" class="sm:hidden tool-btn whitespace-nowrap"><span>💾</span><span>JSON 저장</span></button>
+        <button id="btnLoadJsonMobile" class="sm:hidden tool-btn whitespace-nowrap"><span>📂</span><span>불러오기</span></button>
+      </div>
+    </aside>
+
+    <!-- 중앙 캔버스 (2D / 3D) -->
+    <main class="flex-1 relative min-h-0 min-w-0 bg-slate-50 overflow-hidden">
+      <!-- 2D 평면도 -->
+      <div id="wrap2D" class="absolute inset-0">
+        <canvas id="canvas2D" class="w-full h-full"></canvas>
+
+        <!-- 상태 안내 배지 -->
+        <div id="statusBadge" class="absolute top-3 left-3 px-3 py-1.5 rounded-full bg-slate-900/90 text-white text-[11px] font-medium shadow pointer-events-none">
+          방/가벽/문을 선택하거나 드래그하세요 (R: 90° 회전)
+        </div>
+
+        <!-- 좌하단 줌 & 스냅 컨트롤 -->
+        <div class="absolute bottom-3 left-3 flex items-center gap-1.5 bg-white/95 backdrop-blur px-2.5 py-1.5 rounded-xl border border-slate-200 shadow-sm text-xs">
+          <button id="btnZoomOut" class="w-6 h-6 rounded hover:bg-slate-100 font-bold cursor-pointer">-</button>
+          <span id="zoomLabel" class="w-11 text-center font-semibold text-slate-700">100%</span>
+          <button id="btnZoomIn" class="w-6 h-6 rounded hover:bg-slate-100 font-bold cursor-pointer">+</button>
+          <div class="w-px h-4 bg-slate-200 mx-0.5"></div>
+          <button id="btnZoomReset" class="px-1.5 py-0.5 rounded hover:bg-slate-100 font-medium text-slate-700 cursor-pointer">맞춤</button>
+          <div class="w-px h-4 bg-slate-200 mx-0.5"></div>
+          <label class="flex items-center gap-1 cursor-pointer font-medium text-slate-700">
+            <input id="chkSnap" type="checkbox" checked class="accent-slate-900 w-3.5 h-3.5" />
+            스냅
+          </label>
+        </div>
+      </div>
+
+      <!-- 3D 뷰어 -->
+      <div id="wrap3D" class="absolute inset-0 hidden bg-slate-100">
+        <div id="container3D" class="w-full h-full"></div>
+        <!-- 3D 컨트롤 패널 -->
+        <div class="absolute top-3 left-3 bg-white/95 backdrop-blur p-3 rounded-xl border border-slate-200 shadow-sm text-xs space-y-2 w-52">
+          <div class="font-bold text-slate-900">3D 보기 설정</div>
+          <div>
+            <div class="text-[11px] text-slate-600 mb-1">표시 층</div>
+            <div class="flex bg-slate-100 p-0.5 rounded-lg border border-slate-200">
+              <button id="btn3DAllFloors" class="flex-1 py-1 rounded-md text-[11px] font-semibold bg-white text-slate-900 shadow-sm cursor-pointer">전체 층</button>
+              <button id="btn3DCurFloor" class="flex-1 py-1 rounded-md text-[11px] font-semibold text-slate-600 cursor-pointer">현재 층만</button>
+            </div>
+          </div>
+          <div>
+            <div class="flex justify-between text-[11px] text-slate-600 mb-0.5">
+              <span>벽 높이</span><span id="lblWallHeight">3.000m</span>
+            </div>
+            <input id="rangeWallHeight" type="range" min="1.5" max="5.0" step="0.01" value="3.0" class="w-full accent-slate-900" />
+          </div>
+          <div>
+            <div class="flex justify-between text-[11px] text-slate-600 mb-0.5">
+              <span>벽 불투명도</span><span id="lblWallOpacity">100%</span>
+            </div>
+            <input id="rangeWallOpacity" type="range" min="0.2" max="1.0" step="0.05" value="1.0" class="w-full accent-slate-900" />
+          </div>
+          <div>
+            <div class="flex justify-between text-[11px] text-slate-600 mb-0.5">
+              <span>층간 분해 간격</span><span id="lblExplode">0.0m</span>
+            </div>
+            <input id="rangeExplode" type="range" min="0" max="6" step="0.2" value="0" class="w-full accent-slate-900" />
+          </div>
+          <div class="pt-1 border-t border-slate-100 text-[10px] text-slate-500 leading-relaxed">
+            마우스 드래그: 회전 / 휠: 확대·축소<br/>
+            우클릭 드래그: 이동
+          </div>
+        </div>
+      </div>
+
+      <!-- 토스트 알림 -->
+      <div id="toast" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 px-4 py-2 rounded-full bg-slate-900 text-white text-xs font-semibold shadow-lg z-50"></div>
+    </main>
+
+    <!-- 우측 속성 패널 -->
+    <aside id="inspectorPanel" class="w-full lg:w-72 bg-white border-t lg:border-t-0 lg:border-l border-slate-200 shrink-0 z-20 overflow-y-auto max-h-[38vh] lg:max-h-none">
+      <div class="p-3.5 space-y-3">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+          <span class="text-sm font-bold text-slate-900">속성 패널</span>
+          <span id="inspectorTypeBadge" class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-semibold">선택 없음</span>
+        </div>
+
+        <!-- 선택 없음 상태 -->
+        <div id="inspectorEmpty" class="space-y-3 text-xs text-slate-600">
+          <p class="leading-relaxed">도면에서 <b>방, 기둥, 가벽, 문</b>을 클릭하거나 터치하여 치수와 속성을 편집하세요.</p>
+          <div class="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 space-y-1 text-[11px]">
+            <div class="font-bold">💡 빠른 조작 팁</div>
+            <div>• 치수는 <b>소수점 셋째자리(0.001m)</b>까지 입력 가능</div>
+            <div>• 방/가벽 이동 시 다른 벽·모서리에 <b>자석 스냅</b></div>
+            <div>• ㄱ자 방 선택 시 <b>주황색 점</b> 드래그로 두께 조절</div>
+            <div>• 회전: 선택 후 <b>R 키</b> 또는 회전 버튼</div>
+          </div>
+
+          <!-- 배경 도면 컨트롤 -->
+          <div id="bgControlBox" class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="font-semibold text-slate-800">배경 도면</span>
+              <span id="bgStatusLabel" class="text-[10px] text-slate-500">없음</span>
+            </div>
+            <div>
+              <div class="flex justify-between text-[11px] text-slate-600 mb-0.5">
+                <span>투명도</span><span id="lblBgOpacity">40%</span>
+              </div>
+              <input id="rangeBgOpacity" type="range" min="0.05" max="1" step="0.05" value="0.4" class="w-full accent-slate-900" />
+            </div>
+            <button id="btnClearBg" class="w-full py-1.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 text-[11px] font-semibold cursor-pointer">배경 도면 제거</button>
+          </div>
+        </div>
+
+        <!-- 방 속성 -->
+        <div id="inspectorRoom" class="hidden space-y-2.5 text-xs">
+          <div>
+            <label class="block text-[11px] font-medium text-slate-600 mb-1">방 이름</label>
+            <input id="propRoomName" type="text" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs focus:outline-none focus:border-slate-900" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-medium text-slate-600 mb-1">공간 종류</label>
+            <select id="propRoomType" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white focus:outline-none focus:border-slate-900">
+              <option value="사무실">사무실</option>
+              <option value="임원실">임원실</option>
+              <option value="회의실">회의실</option>
+              <option value="화장실">화장실</option>
+              <option value="창고">창고</option>
+              <option value="기둥">기둥</option>
+              <option value="복도">복도</option>
+              <option value="계단실">계단</option>
+              <option value="엘리베이터">엘리베이터</option>
+            </select>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[11px] font-medium text-slate-600 mb-1">가로 (m)</label>
+              <input id="propRoomW" type="number" step="0.001" min="0.2" class="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-medium text-slate-600 mb-1">세로 (m)</label>
+              <input id="propRoomH" type="number" step="0.001" min="0.2" class="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs" />
+            </div>
+          </div>
+
+          <!-- ㄱ자 방 전용 조절 -->
+          <div id="lRoomFields" class="hidden p-2 rounded-lg bg-orange-50 border border-orange-200 space-y-2">
+            <div class="text-[11px] font-semibold text-orange-800">ㄱ자 방 파인 영역 (주황색 점 드래그 가능)</div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-[10px] text-orange-700 mb-0.5">파인 가로 (m)</label>
+                <input id="propLCutW" type="number" step="0.001" min="0.2" class="w-full px-2 py-1 rounded border border-orange-300 text-xs bg-white" />
+              </div>
+              <div>
+                <label class="block text-[10px] text-orange-700 mb-0.5">파인 세로 (m)</label>
+                <input id="propLCutH" type="number" step="0.001" min="0.2" class="w-full px-2 py-1 rounded border border-orange-300 text-xs bg-white" />
+              </div>
+            </div>
+            <button id="btnRotateRoom" class="w-full py-1.5 rounded-lg border border-orange-300 bg-white hover:bg-orange-100 text-orange-900 font-semibold text-xs cursor-pointer">90° 회전 (R)</button>
+          </div>
+
+          <!-- 직사각형 방 개별 벽 표시/제거 -->
+          <div id="roomWallToggles" class="p-2 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5">
+            <div class="text-[11px] font-semibold text-slate-700">벽 표시 (체크 해제 시 벽 제거)</div>
+            <div class="grid grid-cols-4 gap-1 text-[11px]">
+              <label class="flex items-center justify-center gap-1 py-1 rounded border border-slate-200 bg-white cursor-pointer">
+                <input id="chkWallTop" type="checkbox" checked class="accent-slate-900" /> 상
+              </label>
+              <label class="flex items-center justify-center gap-1 py-1 rounded border border-slate-200 bg-white cursor-pointer">
+                <input id="chkWallBottom" type="checkbox" checked class="accent-slate-900" /> 하
+              </label>
+              <label class="flex items-center justify-center gap-1 py-1 rounded border border-slate-200 bg-white cursor-pointer">
+                <input id="chkWallLeft" type="checkbox" checked class="accent-slate-900" /> 좌
+              </label>
+              <label class="flex items-center justify-center gap-1 py-1 rounded border border-slate-200 bg-white cursor-pointer">
+                <input id="chkWallRight" type="checkbox" checked class="accent-slate-900" /> 우
+              </label>
+            </div>
+            <button id="btnRotateStair" class="hidden w-full mt-1.5 py-1.5 rounded-lg border border-orange-300 bg-orange-50 hover:bg-orange-100 text-orange-900 font-semibold text-xs cursor-pointer">계단 90° 회전 (R)</button>
+          </div>
+
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-medium text-slate-600">바닥 색상</span>
+            <input id="propRoomColor" type="color" class="w-10 h-7 rounded border border-slate-300 cursor-pointer" />
+          </div>
+          <div class="flex items-center justify-between p-2 rounded-lg bg-slate-50 border border-slate-200">
+            <span class="text-[11px] text-slate-600">면적</span>
+            <span id="propRoomArea" class="font-bold text-slate-900">0.000 ㎡</span>
+          </div>
+
+          <div class="grid grid-cols-2 gap-1.5">
+            <button id="btnSplitH" class="py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium cursor-pointer">가로 분할</button>
+            <button id="btnSplitV" class="py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium cursor-pointer">세로 분할</button>
+          </div>
+          <button id="btnMergeRoom" class="w-full py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold cursor-pointer">다른 방과 병합하기</button>
+          <button id="btnDeleteSelected" class="w-full py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-semibold cursor-pointer">삭제</button>
+        </div>
+
+        <!-- 가벽 속성 -->
+        <div id="inspectorWall" class="hidden space-y-2.5 text-xs">
+          <div>
+            <label class="block text-[11px] font-medium text-slate-600 mb-1">가벽 길이 (m)</label>
+            <input id="propWallLenInput" type="number" step="0.001" min="0.1" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs focus:outline-none focus:border-slate-900" />
+          </div>
+          <div class="grid grid-cols-2 gap-1.5">
+            <button id="btnRotateWall" class="py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 font-semibold cursor-pointer">90° 회전 (R)</button>
+            <button id="btnDeleteWall" class="py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-600 font-semibold cursor-pointer">삭제</button>
+          </div>
+          <p class="text-[11px] text-slate-500 leading-relaxed">양 끝의 원형 핸들을 드래그해 길이와 각도를 조절하거나, 위 입력칸에 정확한 길이를 입력하세요.</p>
+        </div>
+
+        <!-- 문 속성 -->
+        <div id="inspectorDoor" class="hidden space-y-2.5 text-xs">
+          <div>
+            <label class="block text-[11px] font-medium text-slate-600 mb-1">문 종류</label>
+            <select id="propDoorType" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white focus:outline-none focus:border-slate-900">
+              <option value="swing">여닫이문</option>
+              <option value="double">양개문</option>
+              <option value="slide">미닫이문</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] font-medium text-slate-600 mb-1">문 너비 (m)</label>
+            <input id="propDoorWidth" type="number" step="0.001" min="0.4" max="4.0" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs" />
+          </div>
+          <div class="grid grid-cols-2 gap-1.5">
+            <button id="btnRotateDoor" class="py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 font-semibold cursor-pointer">90° 회전 (R)</button>
+            <button id="btnFlipDoorX" class="py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 font-semibold cursor-pointer">좌우 반전</button>
+            <button id="btnFlipDoorY" class="py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 font-semibold cursor-pointer">안밖 반전</button>
+            <button id="btnDeleteDoor" class="py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-600 font-semibold cursor-pointer">삭제</button>
+          </div>
+        </div>
+
+        <!-- 현재 층 통계 & 층 삭제 -->
+        <div class="pt-3 border-t border-slate-200 space-y-1.5 text-xs">
+          <div class="flex justify-between text-slate-600">
+            <span>현재 층 공간 개수</span>
+            <span id="statRoomCount" class="font-bold text-slate-900">0개</span>
+          </div>
+          <div class="flex justify-between text-slate-600">
+            <span>현재 층 연면적</span>
+            <span id="statFloorArea" class="font-bold text-slate-900">0.000 ㎡</span>
+          </div>
+          <button id="btnDeleteFloor" class="w-full mt-2 py-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 text-[11px] font-medium cursor-pointer">
+            현재 층 삭제
+          </button>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- 숨김 파일 입력 -->
+  <input id="fileLoadJson" type="file" accept=".json,application/json" class="hidden" />
+  <input id="fileLoadBg" type="file" accept="image/*" class="hidden" />
+
+  <script>
+    // =========================================================================
+    // 1. 기본 설정 및 상태 관리
+    // =========================================================================
+    const PX_PER_M = 40;
+    const GRID_STEP = 0.05; // 미세 격자 스냅 (5cm)
+    const SNAP_THRESHOLD = 0.2; // 자석 스냅 허용 거리 (20cm)
+    const WALL_THICKNESS = 0.16; // 일반 방 벽 & 가벽 공통 두께 (3D)
+
+    const ROOM_DEFAULTS = {
+      '사무실': { w: 4.0, h: 3.0, color: '#e2e8f0' },
+      '임원실': { w: 4.0, h: 3.5, color: '#dbeafe' },
+      '회의실': { w: 4.0, h: 3.0, color: '#fef3c7' },
+      '화장실': { w: 2.0, h: 2.0, color: '#e0f2fe' },
+      '창고': { w: 2.5, h: 2.5, color: '#fce7f3' },
+      '기둥': { w: 0.6, h: 0.6, color: '#cbd5e1' },
+      '복도': { w: 5.0, h: 1.5, color: '#f1f5f9' },
+      '계단실': { w: 2.5, h: 4.0, color: '#fed7aa' },
+      '엘리베이터': { w: 2.0, h: 2.0, color: '#e5e7eb' },
+      'L방': { w: 5.0, h: 4.0, cutW: 2.0, cutH: 1.8, color: '#dbeafe' }
+    };
+
+    let uidCounter = 1;
+    function nextId(prefix = 'id') {
+      return `${prefix}_${Date.now().toString(36)}_${uidCounter++}_${Math.random().toString(36).slice(2, 6)}`;
+    }
+
+    function ensureUniqueIds(floorList) {
+      const seen = new Set();
+      floorList.forEach(f => {
+        (f.rooms || []).forEach(r => {
+          if (!r.id || seen.has(r.id)) r.id = nextId('r');
+          seen.add(r.id);
+        });
+        (f.walls || []).forEach(w => {
+          if (!w.id || seen.has(w.id)) w.id = nextId('w');
+          seen.add(w.id);
+        });
+        (f.doors || []).forEach(d => {
+          if (!d.id || seen.has(d.id)) d.id = nextId('d');
+          seen.add(d.id);
+        });
+      });
+    }
+
+    function createInitialData() {
+      return [
+        { level: 1, name: '1층', rooms: [], walls: [], doors: [] }
+      ];
+    }
+
+    let floors = createInitialData();
+    let currentFloorLevel = 1;
+    let activeTool = 'select';
+    let selected = null; // { kind: 'room'|'wall'|'door', id }
+    let mergeSourceId = null;
+    let viewMode = '2d';
+    let snapEnabled = true;
+    let overlayBelow = false;
+
+    // 2D 카메라
+    let camX = 0, camY = 0, zoom = 1;
+
+    // 배경 도면
+    let bgImage = null;
+    let bgImageDataUrl = null;
+    let bgOpacity = 0.4;
+
+    // 저장 파일 핸들 (덮어쓰기용)
+    let currentFileHandle = null;
+    let lastFileName = '쌍마판넬_사무실.json';
+
+    // Undo / Redo
+    let history = [];
+    let historyIdx = -1;
+
+    // 3D 관련 전역 변수
+    let renderer3D = null, scene3D = null, camera3D = null, controls3D = null, modelGroup = null;
+    let wallHeight3D = 3.0, wallOpacity3D = 1.0, explodeGap3D = 0;
+    let showAllFloors3D = true;
+
+    // DOM 참조
+    const canvas2D = document.getElementById('canvas2D');
+    const ctx = canvas2D.getContext('2d');
+    const wrap2D = document.getElementById('wrap2D');
+    const wrap3D = document.getElementById('wrap3D');
+    const container3D = document.getElementById('container3D');
+    const statusBadge = document.getElementById('statusBadge');
+
+    // =========================================================================
+    // 2. 유틸리티 & 히스토리
+    // =========================================================================
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(el._timer);
+      el._timer = setTimeout(() => el.classList.add('hidden'), 2200);
+    }
+
+    function getCurrentFloor() {
+      let f = floors.find(x => x.level === currentFloorLevel);
+      if (!f && floors.length > 0) {
+        currentFloorLevel = floors[0].level;
+        f = floors[0];
+      }
+      return f;
+    }
+
+    function getFloorBelow() {
+      const idx = floors.findIndex(x => x.level === currentFloorLevel);
+      return idx > 0 ? floors[idx - 1] : null;
+    }
+
+    function snap(val) {
+      return snapEnabled ? Math.round(val / GRID_STEP) * GRID_STEP : val;
+    }
+
+    function pushHistory() {
+      const snapshot = JSON.stringify({ floors, currentFloorLevel });
+      if (historyIdx < history.length - 1) {
+        history = history.slice(0, historyIdx + 1);
+      }
+      history.push(snapshot);
+      if (history.length > 40) history.shift();
+      historyIdx = history.length - 1;
+    }
+
+    function restoreHistory(idx) {
+      if (idx < 0 || idx >= history.length) return;
+      historyIdx = idx;
+      const data = JSON.parse(history[idx]);
+      floors = data.floors;
+      currentFloorLevel = data.currentFloorLevel;
+      ensureUniqueIds(floors);
+      selected = null;
+      mergeSourceId = null;
+      renderFloorTabs();
+      updateInspector();
+      draw2D();
+      if (viewMode === '3d') build3DScene();
+    }
+
+    // ㄱ자 방 다각형 꼭짓점 계산 (0, 90, 180, 270도 회전 지원)
+    function getLRoomPoints(r) {
+      const cw = Math.min(Math.max(0.2, r.cutW || r.w * 0.4), r.w - 0.2);
+      const ch = Math.min(Math.max(0.2, r.cutH || r.h * 0.45), r.h - 0.2);
+      const rot = ((r.rot || 0) % 360 + 360) % 360;
+      const x = r.x, y = r.y, w = r.w, h = r.h;
+      if (rot === 90) {
+        // 좌하단 파임
+        return [
+          { x, y }, { x: x + w, y }, { x: x + w, y: y + h },
+          { x: x + cw, y: y + h }, { x: x + cw, y: y + h - ch }, { x, y: y + h - ch }
+        ];
+      } else if (rot === 180) {
+        // 좌상단 파임
+        return [
+          { x: x + cw, y }, { x: x + w, y }, { x: x + w, y: y + h },
+          { x, y: y + h }, { x, y: y + ch }, { x: x + cw, y: y + ch }
+        ];
+      } else if (rot === 270) {
+        // 우상단 파임
+        return [
+          { x, y }, { x: x + w - cw, y }, { x: x + w - cw, y: y + ch },
+          { x: x + w, y: y + ch }, { x: x + w, y: y + h }, { x, y: y + h }
+        ];
+      }
+      // 기본 0도: 우하단 파임
+      return [
+        { x, y }, { x: x + w, y }, { x: x + w, y: y + h - ch },
+        { x: x + w - cw, y: y + h - ch }, { x: x + w - cw, y: y + h }, { x, y: y + h }
+      ];
+    }
+
+    function getLRoomCutHandle(r) {
+      const pts = getLRoomPoints(r);
+      const rot = ((r.rot || 0) % 360 + 360) % 360;
+      if (rot === 90) return pts[4];
+      if (rot === 180) return pts[5];
+      if (rot === 270) return pts[2];
+      return pts[3];
+    }
+
+    function roomArea(r) {
+      if (r.shape === 'L') {
+        const cw = Math.min(Math.max(0.2, r.cutW || r.w * 0.4), r.w - 0.2);
+        const ch = Math.min(Math.max(0.2, r.cutH || r.h * 0.45), r.h - 0.2);
+        return Math.max(0, r.w * r.h - cw * ch);
+      }
+      return Math.max(0, r.w * r.h);
+    }
+
+    function pointInPoly(px, py, pts) {
+      let inside = false;
+      for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+        const xi = pts[i].x, yi = pts[i].y;
+        const xj = pts[j].x, yj = pts[j].y;
+        const intersect = ((yi > py) !== (yj > py)) && (px < (xj - xi) * (py - yi) / (yj - yi + 1e-9) + xi);
+        if (intersect) inside = !inside;
+      }
+      return inside;
+    }
+
+    function distToSegment(px, py, x1, y1, x2, y2) {
+      const dx = x2 - x1, dy = y2 - y1;
+      const lenSq = dx * dx + dy * dy;
+      if (lenSq < 1e-9) return Math.hypot(px - x1, py - y1);
+      let t = ((px - x1) * dx + (py - y1) * dy) / lenSq;
+      t = Math.max(0, Math.min(1, t));
+      return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+    }
+
+    // 자석 스냅: 방 이동 시 다른 방의 벽·모서리에 정확히 달라붙도록 보정
+    function snapRoomToNeighbors(room, targetX, targetY) {
+      if (!snapEnabled) return { x: targetX, y: targetY };
+      const floor = getCurrentFloor();
+      let bestX = snap(targetX);
+      let bestY = snap(targetY);
+      let minDx = SNAP_THRESHOLD;
+      let minDy = SNAP_THRESHOLD;
+
+      for (const other of floor.rooms) {
+        if (other.id === room.id) continue;
+        const myXs = [targetX, targetX + room.w];
+        const otherXs = [other.x, other.x + other.w];
+        for (const mx of myXs) {
+          for (const ox of otherXs) {
+            const diff = Math.abs(mx - ox);
+            if (diff < minDx) {
+              minDx = diff;
+              bestX = targetX + (ox - mx);
+            }
+          }
+        }
+        const myYs = [targetY, targetY + room.h];
+        const otherYs = [other.y, other.y + other.h];
+        for (const my of myYs) {
+          for (const oy of otherYs) {
+            const diff = Math.abs(my - oy);
+            if (diff < minDy) {
+              minDy = diff;
+              bestY = targetY + (oy - my);
+            }
+          }
+        }
+      }
+      return { x: Number(bestX.toFixed(3)), y: Number(bestY.toFixed(3)) };
+    }
+
+    // 자석 스냅: 가벽 그리기 / 끝점 조절 시 방 모서리·벽선 및 다른 가벽 끝점에 스냅
+    function snapPointToGeometry(wx, wy, ignoreWallId = null, anchor = null) {
+      if (!snapEnabled) return { x: wx, y: wy };
+      const floor = getCurrentFloor();
+      let bx = snap(wx), by = snap(wy);
+      let minD = SNAP_THRESHOLD;
+
+      // 1) 방 꼭짓점
+      for (const r of floor.rooms) {
+        const pts = r.shape === 'L' ? getLRoomPoints(r) : [
+          { x: r.x, y: r.y }, { x: r.x + r.w, y: r.y },
+          { x: r.x + r.w, y: r.y + r.h }, { x: r.x, y: r.y + r.h }
+        ];
+        for (const p of pts) {
+          const d = Math.hypot(wx - p.x, wy - p.y);
+          if (d < minD) { minD = d; bx = p.x; by = p.y; }
+        }
+      }
+      // 2) 다른 가벽 끝점
+      for (const w of floor.walls) {
+        if (w.id === ignoreWallId) continue;
+        for (const p of [{ x: w.x1, y: w.y1 }, { x: w.x2, y: w.y2 }]) {
+          const d = Math.hypot(wx - p.x, wy - p.y);
+          if (d < minD) { minD = d; bx = p.x; by = p.y; }
+        }
+      }
+      // 3) 방 벽선(수직/수평) 정렬
+      if (minD >= SNAP_THRESHOLD) {
+        let minLineX = SNAP_THRESHOLD * 0.75, minLineY = SNAP_THRESHOLD * 0.75;
+        for (const r of floor.rooms) {
+          for (const rx of [r.x, r.x + r.w]) {
+            if (Math.abs(wx - rx) < minLineX) { minLineX = Math.abs(wx - rx); bx = rx; }
+          }
+          for (const ry of [r.y, r.y + r.h]) {
+            if (Math.abs(wy - ry) < minLineY) { minLineY = Math.abs(wy - ry); by = ry; }
+          }
+        }
+      }
+      // 4) 시작점 기준 수직/수평 직각 보정
+      if (anchor && minD >= SNAP_THRESHOLD) {
+        if (Math.abs(bx - anchor.x) < 0.15) bx = anchor.x;
+        if (Math.abs(by - anchor.y) < 0.15) by = anchor.y;
+      }
+      return { x: Number(bx.toFixed(3)), y: Number(by.toFixed(3)) };
+    }
+
+    // 좌표 변환
+    function worldToScreen(wx, wy) {
+      return {
+        x: canvas2D.clientWidth / 2 + (wx - camX) * PX_PER_M * zoom,
+        y: canvas2D.clientHeight / 2 + (wy - camY) * PX_PER_M * zoom
+      };
+    }
+
+    function screenToWorld(sx, sy) {
+      return {
+        x: (sx - canvas2D.clientWidth / 2) / (PX_PER_M * zoom) + camX,
+        y: (sy - canvas2D.clientHeight / 2) / (PX_PER_M * zoom) + camY
+      };
+    }
+
+    function getRoomHandles(r) {
+      return [
+        { key: 'nw', x: r.x, y: r.y },
+        { key: 'ne', x: r.x + r.w, y: r.y },
+        { key: 'se', x: r.x + r.w, y: r.y + r.h },
+        { key: 'sw', x: r.x, y: r.y + r.h }
+      ];
+    }
+
+    // =========================================================================
+    // 3. 2D 캔버스 렌더링
+    // =========================================================================
+    function resize2D() {
+      const dpr = window.devicePixelRatio || 1;
+      const w = wrap2D.clientWidth;
+      const h = wrap2D.clientHeight;
+      if (w === 0 || h === 0) return;
+      canvas2D.width = w * dpr;
+      canvas2D.height = h * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      draw2D();
+    }
+
+    let drawingWall = null; // { x1, y1, x2, y2 }
+
+    function draw2D() {
+      const w = canvas2D.clientWidth;
+      const h = canvas2D.clientHeight;
+      if (!w || !h) return;
+
+      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(0, 0, w, h);
+
+      // 그리드
+      const stepPx = PX_PER_M * zoom;
+      const origin = worldToScreen(0, 0);
+      if (stepPx > 8) {
+        ctx.strokeStyle = '#e2e8f0';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (let x = ((origin.x % stepPx) + stepPx) % stepPx; x < w; x += stepPx) {
+          ctx.moveTo(x, 0); ctx.lineTo(x, h);
+        }
+        for (let y = ((origin.y % stepPx) + stepPx) % stepPx; y < h; y += stepPx) {
+          ctx.moveTo(0, y); ctx.lineTo(w, y);
+        }
+        ctx.stroke();
+      }
+
+      // 배경 도면 이미지
+      if (bgImage) {
+        ctx.save();
+        ctx.globalAlpha = bgOpacity;
+        const imgW = 20 * PX_PER_M * zoom;
+        const imgH = imgW * (bgImage.height / (bgImage.width || 1));
+        const p = worldToScreen(-10, -10 * (bgImage.height / (bgImage.width || 1)));
+        ctx.drawImage(bgImage, p.x, p.y, imgW, imgH);
+        ctx.restore();
+      }
+
+      // 아래층 겹쳐보기
+      if (overlayBelow) {
+        const below = getFloorBelow();
+        if (below) {
+          ctx.save();
+          ctx.globalAlpha = 0.28;
+          drawFloorEntities(below, false);
+          ctx.restore();
+        }
+      }
+
+      // 현재 층
+      const floor = getCurrentFloor();
+      if (floor) drawFloorEntities(floor, true);
+
+      // 가벽 그리기 미리보기 (일반 벽과 동일 두께 2px)
+      if (drawingWall) {
+        const p1 = worldToScreen(drawingWall.x1, drawingWall.y1);
+        const p2 = worldToScreen(drawingWall.x2, drawingWall.y2);
+        ctx.save();
+        ctx.strokeStyle = drawingWall.isPartition ? '#0284c7' : '#2563eb';
+        ctx.lineWidth = drawingWall.isPartition ? 1.8 : 2;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(p1.x, p1.y);
+        ctx.lineTo(p2.x, p2.y);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      document.getElementById('zoomLabel').textContent = Math.round(zoom * 100) + '%';
+    }
+
+    function drawFloorEntities(floor, interactive) {
+      // 1) 방 렌더링
+      for (const r of floor.rooms) {
+        const isSel = interactive && selected && selected.kind === 'room' && selected.id === r.id;
+        const isMergeSrc = interactive && mergeSourceId === r.id;
+        const p = worldToScreen(r.x, r.y);
+        const rw = r.w * PX_PER_M * zoom;
+        const rh = r.h * PX_PER_M * zoom;
+
+        if (r.shape === 'L') {
+          const pts = getLRoomPoints(r).map(pt => worldToScreen(pt.x, pt.y));
+          ctx.fillStyle = r.color || '#dbeafe';
+          ctx.beginPath();
+          pts.forEach((pt, i) => i === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y));
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.strokeStyle = isMergeSrc ? '#4f46e5' : isSel ? '#2563eb' : '#334155';
+          ctx.lineWidth = isSel || isMergeSrc ? 3 : 2;
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = r.type === '기둥' ? '#cbd5e1' : (r.color || '#e2e8f0');
+          ctx.fillRect(p.x, p.y, rw, rh);
+
+          // 기둥 내부 X 대각선
+          if (r.type === '기둥') {
+            ctx.strokeStyle = '#334155';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + rw, p.y + rh);
+            ctx.moveTo(p.x + rw, p.y); ctx.lineTo(p.x, p.y + rh);
+            ctx.stroke();
+          }
+
+          // 계단실 줄무늬 (0/90/180/270도 회전 반영)
+          if (r.type === '계단실') {
+            const rot = ((r.rot || 0) % 360 + 360) % 360;
+            const steps = 8;
+            ctx.strokeStyle = '#9a3412';
+            ctx.lineWidth = 1;
+            if (rot === 90 || rot === 270) {
+              for (let i = 1; i < steps; i++) {
+                const sx = p.x + (rw * i) / steps;
+                ctx.beginPath();
+                ctx.moveTo(sx, p.y + 2);
+                ctx.lineTo(sx, p.y + rh - 2);
+                ctx.stroke();
+              }
+            } else {
+              for (let i = 1; i < steps; i++) {
+                const sy = p.y + (rh * i) / steps;
+                ctx.beginPath();
+                ctx.moveTo(p.x + 2, sy);
+                ctx.lineTo(p.x + rw - 2, sy);
+                ctx.stroke();
+              }
+            }
+          }
+
+          // 엘리베이터 X 표시
+          if (r.type === '엘리베이터') {
+            ctx.strokeStyle = '#64748b';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + rw, p.y + rh);
+            ctx.moveTo(p.x + rw, p.y); ctx.lineTo(p.x, p.y + rh);
+            ctx.stroke();
+          }
+
+          // 직사각형 테두리 (상/하/좌/우 개별 벽 제거 지원)
+          ctx.strokeStyle = isMergeSrc ? '#4f46e5' : isSel ? '#2563eb' : '#334155';
+          ctx.lineWidth = isSel || isMergeSrc ? 3 : 2;
+          const ow = r.openWalls || {};
+          ctx.beginPath();
+          if (!ow.top) { ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + rw, p.y); }
+          if (!ow.right) { ctx.moveTo(p.x + rw, p.y); ctx.lineTo(p.x + rw, p.y + rh); }
+          if (!ow.bottom) { ctx.moveTo(p.x + rw, p.y + rh); ctx.lineTo(p.x, p.y + rh); }
+          if (!ow.left) { ctx.moveTo(p.x, p.y + rh); ctx.lineTo(p.x, p.y); }
+          ctx.stroke();
+        }
+
+        // 라벨 (기둥 제외)
+        if (r.type !== '기둥' && rw > 28 && rh > 22) {
+          ctx.fillStyle = '#0f172a';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          const cx = p.x + rw / 2;
+          const cy = p.y + rh / 2;
+          ctx.font = `600 ${Math.max(10, Math.min(13, 12 * zoom))}px "Noto Sans KR", sans-serif`;
+          ctx.fillText(r.name, cx, cy - 6);
+          ctx.font = `400 ${Math.max(8, Math.min(11, 10 * zoom))}px "Noto Sans KR", sans-serif`;
+          ctx.fillStyle = '#475569';
+          ctx.fillText(`${r.w.toFixed(3)}×${r.h.toFixed(3)}m`, cx, cy + 8);
+        }
+
+        // 선택 핸들
+        if (isSel) {
+          getRoomHandles(r).forEach(hd => {
+            const hp = worldToScreen(hd.x, hd.y);
+            ctx.fillStyle = '#ffffff';
+            ctx.strokeStyle = '#2563eb';
+            ctx.lineWidth = 2;
+            ctx.fillRect(hp.x - 5, hp.y - 5, 10, 10);
+            ctx.strokeRect(hp.x - 5, hp.y - 5, 10, 10);
+          });
+          // ㄱ자 방 안쪽 꺾임 주황색 점 핸들
+          if (r.shape === 'L') {
+            const ch = worldToScreen(getLRoomCutHandle(r).x, getLRoomCutHandle(r).y);
+            ctx.fillStyle = '#f97316';
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(ch.x, ch.y, 7, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
+        }
+      }
+      // 2) 가벽 / 파티션 렌더링
+      for (const wl of floor.walls) {
+        const isSel = interactive && selected && selected.kind === 'wall' && selected.id === wl.id;
+        const isPart = wl.kind === 'partition';
+        const p1 = worldToScreen(wl.x1, wl.y1);
+        const p2 = worldToScreen(wl.x2, wl.y2);
+        ctx.strokeStyle = isSel ? '#2563eb' : (isPart ? '#0284c7' : '#334155');
+        ctx.lineWidth = isSel ? 3 : (isPart ? 1.8 : 2);
+        ctx.lineCap = 'square';
+        ctx.beginPath();
+        ctx.moveTo(p1.x, p1.y);
+        ctx.lineTo(p2.x, p2.y);
+        ctx.stroke();
+
+        if (isSel) {
+          [p1, p2].forEach(pt => {
+            ctx.fillStyle = '#ffffff';
+            ctx.strokeStyle = '#2563eb';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, 6, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          });
+        }
+      }
+
+      // 3) 문 렌더링
+      for (const d of floor.doors) {
+        const isSel = interactive && selected && selected.kind === 'door' && selected.id === d.id;
+        const p = worldToScreen(d.x, d.y);
+        const dw = d.width * PX_PER_M * zoom;
+        const rotRad = ((d.angle || 0) * Math.PI) / 180;
+
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(rotRad);
+        ctx.scale(d.flipX ? -1 : 1, d.flipY ? -1 : 1);
+
+        // 문틀 개구부 지우기 효과
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(-dw / 2, 0);
+        ctx.lineTo(dw / 2, 0);
+        ctx.stroke();
+
+        ctx.strokeStyle = isSel ? '#2563eb' : '#1e293b';
+        ctx.lineWidth = isSel ? 2.5 : 2;
+
+        if (d.type === 'swing') {
+          ctx.beginPath();
+          ctx.moveTo(-dw / 2, 0);
+          ctx.lineTo(-dw / 2, -dw);
+          ctx.stroke();
+          ctx.strokeStyle = isSel ? '#3b82f6' : '#64748b';
+          ctx.lineWidth = 1.2;
+          ctx.setLineDash([3, 3]);
+          ctx.beginPath();
+          ctx.arc(-dw / 2, 0, dw, -Math.PI / 2, 0);
+          ctx.stroke();
+        } else if (d.type === 'double') {
+          const half = dw / 2;
+          ctx.beginPath();
+          ctx.moveTo(-half, 0); ctx.lineTo(-half, -half);
+          ctx.moveTo(half, 0); ctx.lineTo(half, -half);
+          ctx.stroke();
+          ctx.strokeStyle = isSel ? '#3b82f6' : '#64748b';
+          ctx.lineWidth = 1.2;
+          ctx.setLineDash([3, 3]);
+          ctx.beginPath();
+          ctx.arc(-half, 0, half, -Math.PI / 2, 0);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(half, 0, half, Math.PI, Math.PI * 1.5);
+          ctx.stroke();
+        } else if (d.type === 'slide') {
+          const half = dw / 2;
+          ctx.beginPath();
+          ctx.moveTo(-half, -3); ctx.lineTo(4, -3);
+          ctx.moveTo(-4, 3); ctx.lineTo(half, 3);
+          ctx.stroke();
+        }
+
+        if (isSel) {
+          ctx.setLineDash([]);
+          ctx.fillStyle = '#2563eb';
+          ctx.beginPath();
+          ctx.arc(0, 0, 4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
+
+    // =========================================================================
+    // 4. 2D 포인터 인터랙션 (마우스 & 터치 통합)
+    // =========================================================================
+    let drag = null;
+
+    canvas2D.addEventListener('pointerdown', (e) => {
+      canvas2D.setPointerCapture(e.pointerId);
+      const rect = canvas2D.getBoundingClientRect();
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+      const wpt = screenToWorld(sx, sy);
+      const floor = getCurrentFloor();
+      if (!floor) return;
+
+      if (activeTool === 'pan' || e.button === 1) {
+        drag = { kind: 'pan', sx, sy, camX, camY };
+        return;
+      }
+
+      if (activeTool === 'move-floor') {
+        drag = {
+          kind: 'move-floor',
+          startX: wpt.x,
+          startY: wpt.y,
+          origRooms: floor.rooms.map(r => ({ id: r.id, x: r.x, y: r.y })),
+          origWalls: floor.walls.map(w => ({ id: w.id, x1: w.x1, y1: w.y1, x2: w.x2, y2: w.y2 })),
+          origDoors: floor.doors.map(d => ({ id: d.id, x: d.x, y: d.y }))
+        };
+        return;
+      }
+
+      // 공간 추가
+      if (activeTool.startsWith('add-')) {
+        const key = activeTool.replace('add-', '');
+        const def = ROOM_DEFAULTS[key] || ROOM_DEFAULTS['사무실'];
+        const isL = key === 'L방';
+        const rx = snap(wpt.x - def.w / 2);
+        const ry = snap(wpt.y - def.h / 2);
+        const newRoom = {
+          id: nextId('r'),
+          name: isL ? 'ㄱ자 방' : (key === '계단실' ? '계단' : key),
+          type: isL ? '임원실' : key,
+          shape: isL ? 'L' : 'rect',
+          x: rx, y: ry, w: def.w, h: def.h,
+          cutW: isL ? def.cutW : undefined,
+          cutH: isL ? def.cutH : undefined,
+          rot: 0,
+          color: def.color,
+          openWalls: key === '복도' ? { top: true, bottom: true, left: true, right: true } : {}
+        };
+        floor.rooms.push(newRoom);
+        selected = { kind: 'room', id: newRoom.id };
+        setTool('select');
+        pushHistory();
+        updateInspector();
+        draw2D();
+        return;
+      }
+
+      // 문 추가
+      if (activeTool.startsWith('door-')) {
+        const dType = activeTool.replace('door-', '');
+        const sp = snapPointToGeometry(wpt.x, wpt.y);
+        const newDoor = {
+          id: nextId('d'),
+          type: dType,
+          x: sp.x, y: sp.y,
+          width: dType === 'double' ? 1.6 : 0.9,
+          angle: 0,
+          flipX: false,
+          flipY: false
+        };
+        floor.doors.push(newDoor);
+        selected = { kind: 'door', id: newDoor.id };
+        setTool('select');
+        pushHistory();
+        updateInspector();
+        draw2D();
+        return;
+      }
+
+      // 가벽 / 파티션 그리기
+      if (activeTool === 'wall' || activeTool === 'partition') {
+        const sp = snapPointToGeometry(wpt.x, wpt.y);
+        drawingWall = { x1: sp.x, y1: sp.y, x2: sp.x, y2: sp.y, isPartition: activeTool === 'partition' };
+        drag = { kind: 'draw-wall' };
+        draw2D();
+        return;
+      }
+
+      // 선택 모드: 1) 병합 대상 클릭
+      if (mergeSourceId) {
+        const target = [...floor.rooms].reverse().find(r =>
+          r.shape !== 'L' && wpt.x >= r.x && wpt.x <= r.x + r.w && wpt.y >= r.y && wpt.y <= r.y + r.h
+        );
+        if (target && target.id !== mergeSourceId) {
+          const src = floor.rooms.find(r => r.id === mergeSourceId);
+          if (src) {
+            const minX = Math.min(src.x, target.x);
+            const minY = Math.min(src.y, target.y);
+            const maxX = Math.max(src.x + src.w, target.x + target.w);
+            const maxY = Math.max(src.y + src.h, target.y + target.h);
+            src.x = minX; src.y = minY;
+            src.w = Number((maxX - minX).toFixed(3));
+            src.h = Number((maxY - minY).toFixed(3));
+            floor.rooms = floor.rooms.filter(r => r.id !== target.id);
+            selected = { kind: 'room', id: src.id };
+            mergeSourceId = null;
+            pushHistory();
+            showToast('두 방을 병합했습니다.');
+            updateInspector();
+            draw2D();
+            return;
+          }
+        }
+        mergeSourceId = null;
+      }
+
+      // 2) 선택된 항목의 핸들 체크
+      if (selected && selected.kind === 'room') {
+        const r = floor.rooms.find(x => x.id === selected.id);
+        if (r) {
+          // ㄱ자 방 안쪽 주황색 점
+          if (r.shape === 'L') {
+            const ch = getLRoomCutHandle(r);
+            const cp = worldToScreen(ch.x, ch.y);
+            if (Math.hypot(sx - cp.x, sy - cp.y) <= 13) {
+              drag = { kind: 'resize-lcut', id: r.id };
+              return;
+            }
+          }
+          // 모서리 리사이즈 핸들
+          for (const hd of getRoomHandles(r)) {
+            const hp = worldToScreen(hd.x, hd.y);
+            if (Math.hypot(sx - hp.x, sy - hp.y) <= 12) {
+              drag = { kind: 'resize-room', id: r.id, handle: hd.key, orig: { ...r } };
+              return;
+            }
+          }
+        }
+      }
+      if (selected && selected.kind === 'wall') {
+        const wl = floor.walls.find(x => x.id === selected.id);
+        if (wl) {
+          const p1 = worldToScreen(wl.x1, wl.y1);
+          const p2 = worldToScreen(wl.x2, wl.y2);
+          if (Math.hypot(sx - p1.x, sy - p1.y) <= 12) {
+            drag = { kind: 'wall-end', id: wl.id, end: 1 };
+            return;
+          }
+          if (Math.hypot(sx - p2.x, sy - p2.y) <= 12) {
+            drag = { kind: 'wall-end', id: wl.id, end: 2 };
+            return;
+          }
+        }
+      }
+
+      // 3) 문 선택
+      for (const d of [...floor.doors].reverse()) {
+        const dp = worldToScreen(d.x, d.y);
+        if (Math.hypot(sx - dp.x, sy - dp.y) <= Math.max(18, (d.width * PX_PER_M * zoom) / 2)) {
+          selected = { kind: 'door', id: d.id };
+          drag = { kind: 'move-door', id: d.id, ox: wpt.x - d.x, oy: wpt.y - d.y };
+          updateInspector();
+          draw2D();
+          return;
+        }
+      }
+
+      // 4) 가벽 선택
+      for (const wl of [...floor.walls].reverse()) {
+        const d = distToSegment(wpt.x, wpt.y, wl.x1, wl.y1, wl.x2, wl.y2);
+        if (d * PX_PER_M * zoom <= 10) {
+          selected = { kind: 'wall', id: wl.id };
+          drag = { kind: 'move-wall', id: wl.id, startX: wpt.x, startY: wpt.y, orig: { ...wl } };
+          updateInspector();
+          draw2D();
+          return;
+        }
+      }
+
+      // 5) 방 선택
+      for (const r of [...floor.rooms].reverse()) {
+        const hit = r.shape === 'L'
+          ? pointInPoly(wpt.x, wpt.y, getLRoomPoints(r))
+          : (wpt.x >= r.x && wpt.x <= r.x + r.w && wpt.y >= r.y && wpt.y <= r.y + r.h);
+        if (hit) {
+          selected = { kind: 'room', id: r.id };
+          drag = { kind: 'move-room', id: r.id, ox: wpt.x - r.x, oy: wpt.y - r.y };
+          updateInspector();
+          draw2D();
+          return;
+        }
+      }
+
+      // 빈 공간 클릭 -> 선택 해제 + 패닝
+      selected = null;
+      drag = { kind: 'pan', sx, sy, camX, camY };
+      updateInspector();
+      draw2D();
+    });
+
+    canvas2D.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      const rect = canvas2D.getBoundingClientRect();
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+      const wpt = screenToWorld(sx, sy);
+      const floor = getCurrentFloor();
+
+      if (drag.kind === 'pan') {
+        camX = drag.camX - (sx - drag.sx) / (PX_PER_M * zoom);
+        camY = drag.camY - (sy - drag.sy) / (PX_PER_M * zoom);
+        draw2D();
+      } else if (drag.kind === 'move-floor') {
+        const dx = snap(wpt.x - drag.startX);
+        const dy = snap(wpt.y - drag.startY);
+        drag.origRooms.forEach(o => {
+          const r = floor.rooms.find(x => x.id === o.id);
+          if (r) { r.x = Number((o.x + dx).toFixed(3)); r.y = Number((o.y + dy).toFixed(3)); }
+        });
+        drag.origWalls.forEach(o => {
+          const wl = floor.walls.find(x => x.id === o.id);
+          if (wl) {
+            wl.x1 = Number((o.x1 + dx).toFixed(3)); wl.y1 = Number((o.y1 + dy).toFixed(3));
+            wl.x2 = Number((o.x2 + dx).toFixed(3)); wl.y2 = Number((o.y2 + dy).toFixed(3));
+          }
+        });
+        drag.origDoors.forEach(o => {
+          const d = floor.doors.find(x => x.id === o.id);
+          if (d) { d.x = Number((o.x + dx).toFixed(3)); d.y = Number((o.y + dy).toFixed(3)); }
+        });
+        draw2D();
+      } else if (drag.kind === 'draw-wall' && drawingWall) {
+        const sp = snapPointToGeometry(wpt.x, wpt.y, null, { x: drawingWall.x1, y: drawingWall.y1 });
+        drawingWall.x2 = sp.x;
+        drawingWall.y2 = sp.y;
+        draw2D();
+      } else if (drag.kind === 'move-room') {
+        const r = floor.rooms.find(x => x.id === drag.id);
+        if (r) {
+          const sn = snapRoomToNeighbors(r, wpt.x - drag.ox, wpt.y - drag.oy);
+          r.x = sn.x;
+          r.y = sn.y;
+          draw2D();
+        }
+      } else if (drag.kind === 'resize-room') {
+        const r = floor.rooms.find(x => x.id === drag.id);
+        if (r) {
+          const minSize = r.type === '기둥' ? 0.2 : 0.5;
+          const o = drag.orig;
+          let x1 = o.x, y1 = o.y, x2 = o.x + o.w, y2 = o.y + o.h;
+          const sp = snapPointToGeometry(wpt.x, wpt.y);
+          if (drag.handle.includes('w')) x1 = Math.min(sp.x, x2 - minSize);
+          if (drag.handle.includes('e')) x2 = Math.max(sp.x, x1 + minSize);
+          if (drag.handle.includes('n')) y1 = Math.min(sp.y, y2 - minSize);
+          if (drag.handle.includes('s')) y2 = Math.max(sp.y, y1 + minSize);
+          r.x = Number(x1.toFixed(3));
+          r.y = Number(y1.toFixed(3));
+          r.w = Number((x2 - x1).toFixed(3));
+          r.h = Number((y2 - y1).toFixed(3));
+          updateInspector();
+          draw2D();
+        }
+      } else if (drag.kind === 'resize-lcut') {
+        const r = floor.rooms.find(x => x.id === drag.id);
+        if (r) {
+          const rot = ((r.rot || 0) % 360 + 360) % 360;
+          let cw = r.cutW, ch = r.cutH;
+          if (rot === 0) { cw = (r.x + r.w) - wpt.x; ch = (r.y + r.h) - wpt.y; }
+          else if (rot === 90) { cw = wpt.x - r.x; ch = (r.y + r.h) - wpt.y; }
+          else if (rot === 180) { cw = wpt.x - r.x; ch = wpt.y - r.y; }
+          else if (rot === 270) { cw = (r.x + r.w) - wpt.x; ch = wpt.y - r.y; }
+          r.cutW = Number(Math.min(Math.max(0.2, snap(cw)), r.w - 0.2).toFixed(3));
+          r.cutH = Number(Math.min(Math.max(0.2, snap(ch)), r.h - 0.2).toFixed(3));
+          updateInspector();
+          draw2D();
+        }
+      } else if (drag.kind === 'move-wall') {
+        const wl = floor.walls.find(x => x.id === drag.id);
+        if (wl) {
+          const dx = snap(wpt.x - drag.startX);
+          const dy = snap(wpt.y - drag.startY);
+          wl.x1 = Number((drag.orig.x1 + dx).toFixed(3));
+          wl.y1 = Number((drag.orig.y1 + dy).toFixed(3));
+          wl.x2 = Number((drag.orig.x2 + dx).toFixed(3));
+          wl.y2 = Number((drag.orig.y2 + dy).toFixed(3));
+          draw2D();
+        }
+      } else if (drag.kind === 'wall-end') {
+        const wl = floor.walls.find(x => x.id === drag.id);
+        if (wl) {
+          const anchor = drag.end === 1 ? { x: wl.x2, y: wl.y2 } : { x: wl.x1, y: wl.y1 };
+          const sp = snapPointToGeometry(wpt.x, wpt.y, wl.id, anchor);
+          if (drag.end === 1) { wl.x1 = sp.x; wl.y1 = sp.y; }
+          else { wl.x2 = sp.x; wl.y2 = sp.y; }
+          updateInspector();
+          draw2D();
+        }
+      } else if (drag.kind === 'move-door') {
+        const d = floor.doors.find(x => x.id === drag.id);
+        if (d) {
+          const sp = snapPointToGeometry(wpt.x - drag.ox, wpt.y - drag.oy);
+          d.x = sp.x;
+          d.y = sp.y;
+          draw2D();
+        }
+      }
+    });
+
+    canvas2D.addEventListener('pointerup', () => {
+      if (!drag) return;
+      if (drag.kind === 'draw-wall' && drawingWall) {
+        const len = Math.hypot(drawingWall.x2 - drawingWall.x1, drawingWall.y2 - drawingWall.y1);
+        if (len >= 0.1) {
+          const nw = {
+            id: nextId('w'),
+            x1: drawingWall.x1, y1: drawingWall.y1,
+            x2: drawingWall.x2, y2: drawingWall.y2,
+            kind: drawingWall.isPartition ? 'partition' : 'wall',
+            height: drawingWall.isPartition ? 1.2 : undefined
+          };
+          getCurrentFloor().walls.push(nw);
+          selected = { kind: 'wall', id: nw.id };
+          pushHistory();
+        }
+        drawingWall = null;
+        updateInspector();
+        draw2D();
+      } else if (['move-floor', 'move-room', 'resize-room', 'resize-lcut', 'move-wall', 'wall-end', 'move-door'].includes(drag.kind)) {
+        pushHistory();
+        updateInspector();
+      }
+      drag = null;
+    });
+
+    // 마우스 휠 줌
+    canvas2D.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.1 : 0.9;
+      zoom = Math.max(0.25, Math.min(4.5, zoom * factor));
+      draw2D();
+    }, { passive: false });
+
+    // =========================================================================
+    // 5. Three.js 3D 뷰어 (공유벽 병합 + 교차 계단 + 오픈 보이드 + 자동 2층 바닥)
+    // =========================================================================
+    function init3D() {
+      if (renderer3D) return;
+      scene3D = new THREE.Scene();
+      scene3D.background = new THREE.Color(0xf1f5f9);
+
+      camera3D = new THREE.PerspectiveCamera(45, container3D.clientWidth / (container3D.clientHeight || 1), 0.1, 200);
+      camera3D.position.set(14, 16, 18);
+
+      renderer3D = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+      renderer3D.setPixelRatio(window.devicePixelRatio || 1);
+      renderer3D.setSize(container3D.clientWidth, container3D.clientHeight);
+      renderer3D.shadowMap.enabled = true;
+      container3D.appendChild(renderer3D.domElement);
+
+      controls3D = new THREE.OrbitControls(camera3D, renderer3D.domElement);
+      controls3D.enableDamping = true;
+      controls3D.dampingFactor = 0.08;
+
+      const hemi = new THREE.HemisphereLight(0xffffff, 0xcbd5e1, 0.95);
+      scene3D.add(hemi);
+      const dir = new THREE.DirectionalLight(0xffffff, 0.65);
+      dir.position.set(18, 28, 16);
+      scene3D.add(dir);
+
+      const grid = new THREE.GridHelper(40, 40, 0xcbd5e1, 0xe2e8f0);
+      scene3D.add(grid);
+
+      modelGroup = new THREE.Group();
+      scene3D.add(modelGroup);
+
+      animate3D();
+    }
+
+    function resize3D() {
+      if (!renderer3D || !camera3D) return;
+      const w = container3D.clientWidth;
+      const h = container3D.clientHeight;
+      if (w === 0 || h === 0) return;
+      camera3D.aspect = w / h;
+      camera3D.updateProjectionMatrix();
+      renderer3D.setSize(w, h);
+    }
+
+    function animate3D() {
+      requestAnimationFrame(animate3D);
+      if (viewMode === '3d' && renderer3D && scene3D && camera3D) {
+        controls3D.update();
+        renderer3D.render(scene3D, camera3D);
+      }
+    }
+
+    // 맞닿은 방의 공유벽 중복 제거 (수평/수직 세그먼트 병합)
+    function computeDeduplicatedWalls(rooms) {
+      const hSegs = [], vSegs = [];
+      for (const r of rooms) {
+        if (r.type === '기둥') continue;
+        if (r.shape === 'L') {
+          const pts = getLRoomPoints(r);
+          for (let i = 0; i < pts.length; i++) {
+            const a = pts[i], b = pts[(i + 1) % pts.length];
+            if (Math.abs(a.y - b.y) < 0.002) {
+              hSegs.push({ pos: a.y, min: Math.min(a.x, b.x), max: Math.max(a.x, b.x) });
+            } else {
+              vSegs.push({ pos: a.x, min: Math.min(a.y, b.y), max: Math.max(a.y, b.y) });
+            }
+          }
+        } else {
+          const ow = r.openWalls || {};
+          if (!ow.top) hSegs.push({ pos: r.y, min: r.x, max: r.x + r.w });
+          if (!ow.bottom) hSegs.push({ pos: r.y + r.h, min: r.x, max: r.x + r.w });
+          if (!ow.left) vSegs.push({ pos: r.x, min: r.y, max: r.y + r.h });
+          if (!ow.right) vSegs.push({ pos: r.x + r.w, min: r.y, max: r.y + r.h });
+        }
+      }
+
+      const mergeLines = (segs, isH) => {
+        const sorted = segs.sort((a, b) => a.pos - b.pos || a.min - b.min);
+        const groups = [];
+        for (const s of sorted) {
+          const lastG = groups[groups.length - 1];
+          if (lastG && Math.abs(lastG.pos - s.pos) < 0.02) lastG.items.push(s);
+          else groups.push({ pos: s.pos, items: [s] });
+        }
+        const out = [];
+        for (const g of groups) {
+          const items = g.items.sort((a, b) => a.min - b.min);
+          let cur = { ...items[0] };
+          for (let i = 1; i < items.length; i++) {
+            if (items[i].min <= cur.max + 0.02) cur.max = Math.max(cur.max, items[i].max);
+            else { out.push({ isH, ...cur }); cur = { ...items[i] }; }
+          }
+          out.push({ isH, ...cur });
+        }
+        return out;
+      };
+
+      return [...mergeLines(hSegs, true), ...mergeLines(vSegs, false)];
+    }
+
+    function addOutlinedBox(group, w, h, d, x, y, z, colorHex, opacity = 1.0, edgeHex = 0x1e293b) {
+      const geo = new THREE.BoxGeometry(w, h, d);
+      const mat = new THREE.MeshStandardMaterial({
+        color: colorHex,
+        roughness: 0.78,
+        metalness: 0.05,
+        transparent: opacity < 0.99,
+        opacity
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(x, y, z);
+      group.add(mesh);
+
+      const edges = new THREE.EdgesGeometry(geo);
+      const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: edgeHex }));
+      mesh.add(line);
+      return mesh;
+    }
+
+    function build3DScene() {
+      init3D();
+      while (modelGroup.children.length > 0) modelGroup.remove(modelGroup.children[0]);
+
+      const wallMatColor = 0x64748b; // 슬레이트 회색
+      const slabThickness = 0.14;
+
+      const targetFloors = showAllFloors3D ? floors : floors.filter(f => f.level === currentFloorLevel);
+
+      targetFloors.forEach((floor, fIdx) => {
+        const yBase = showAllFloors3D ? fIdx * (wallHeight3D + explodeGap3D) : 0;
+        const isTopFloor = !showAllFloors3D || fIdx === targetFloors.length - 1;
+
+        // 0) 2층 이상일 때, 아래층 전체 외곽을 덮는 기본 바닥 슬래브 생성 (계단실 영역만 구멍 뚫어 투명하게 개방)
+        if (showAllFloors3D && fIdx > 0) {
+          let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+          targetFloors.forEach(tf => {
+            tf.rooms.forEach(rm => {
+              minX = Math.min(minX, rm.x);
+              minY = Math.min(minY, rm.y);
+              maxX = Math.max(maxX, rm.x + rm.w);
+              maxY = Math.max(maxY, rm.y + rm.h);
+            });
+            tf.walls.forEach(wl => {
+              minX = Math.min(minX, wl.x1, wl.x2);
+              minY = Math.min(minY, wl.y1, wl.y2);
+              maxX = Math.max(maxX, wl.x1, wl.x2);
+              maxY = Math.max(maxY, wl.y1, wl.y2);
+            });
+          });
+          if (isFinite(minX) && isFinite(maxX) && maxX > minX && maxY > minY) {
+            const shape = new THREE.Shape();
+            shape.moveTo(minX, minY);
+            shape.lineTo(maxX, minY);
+            shape.lineTo(maxX, maxY);
+            shape.lineTo(minX, maxY);
+            shape.closePath();
+
+            // 아래층/현재층 계단실 영역에 구멍(오픈 보이드) 뚫기
+            const stairRooms = [
+              ...(floor.rooms || []).filter(rm => rm.type === '계단실'),
+              ...((targetFloors[fIdx - 1] && targetFloors[fIdx - 1].rooms) || []).filter(rm => rm.type === '계단실')
+            ];
+            stairRooms.forEach(sr => {
+              const hole = new THREE.Path();
+              hole.moveTo(sr.x, sr.y);
+              hole.lineTo(sr.x + sr.w, sr.y);
+              hole.lineTo(sr.x + sr.w, sr.y + sr.h);
+              hole.lineTo(sr.x, sr.y + sr.h);
+              hole.closePath();
+              shape.holes.push(hole);
+            });
+
+            const geo = new THREE.ExtrudeGeometry(shape, { depth: slabThickness, bevelEnabled: false });
+            geo.rotateX(Math.PI / 2);
+            const mat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.9 });
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.position.y = yBase + slabThickness - 0.01;
+            modelGroup.add(mesh);
+
+            const edges = new THREE.EdgesGeometry(geo);
+            mesh.add(new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0x64748b })));
+          }
+        }
+
+        // 1) 바닥 슬래브 (2층 이상 계단실은 오픈 보이드로 비움)
+        for (const r of floor.rooms) {
+          if (r.type === '기둥') {
+            addOutlinedBox(modelGroup, r.w, wallHeight3D, r.h, r.x + r.w / 2, yBase + wallHeight3D / 2, r.y + r.h / 2, 0x475569, wallOpacity3D);
+            continue;
+          }
+
+          if (r.type !== '계단실' || !(showAllFloors3D && fIdx > 0)) {
+            if (r.shape === 'L') {
+              const shape = new THREE.Shape();
+              const pts = getLRoomPoints(r);
+              pts.forEach((p, i) => i === 0 ? shape.moveTo(p.x, p.y) : shape.lineTo(p.x, p.y));
+              shape.closePath();
+              const geo = new THREE.ExtrudeGeometry(shape, { depth: slabThickness, bevelEnabled: false });
+              geo.rotateX(Math.PI / 2);
+              const mat = new THREE.MeshStandardMaterial({ color: r.color || '#dbeafe', roughness: 0.9 });
+              const mesh = new THREE.Mesh(geo, mat);
+              mesh.position.y = yBase + slabThickness;
+              modelGroup.add(mesh);
+            } else {
+              addOutlinedBox(modelGroup, r.w, slabThickness, r.h, r.x + r.w / 2, yBase + slabThickness / 2, r.y + r.h / 2, r.color || '#e2e8f0', 1.0, 0x94a3b8);
+            }
+          }
+
+          // 계단 생성 (최상층이 아니면 위층 바닥 윗면까지 정확히 연결, 최상층이면 안전 난간 마감)
+          if (r.type === '계단실') {
+            const rot = ((r.rot || 0) % 360 + 360) % 360;
+            const stairGroup = new THREE.Group();
+            const isSide = rot === 90 || rot === 270;
+            const lw = isSide ? r.h : r.w;
+            const lh = isSide ? r.w : r.h;
+            const ox = -lw / 2;
+            const oy = -lh / 2;
+
+            if (showAllFloors3D && fIdx > 0 && isTopFloor) {
+              // 최상층 계단실: 오픈 보이드 상단에 깔끔한 안전 난간만 표시
+              const railH = 0.95;
+              const railT = 0.06;
+              addOutlinedBox(stairGroup, lw, railT, railT, 0, yBase + railH, oy + railT / 2, 0x475569, 1.0, 0x1e293b);
+              addOutlinedBox(stairGroup, railT, railT, lh, ox + railT / 2, yBase + railH, 0, 0x475569, 1.0, 0x1e293b);
+              addOutlinedBox(stairGroup, railT, railT, lh, ox + lw - railT / 2, yBase + railH, 0, 0x475569, 1.0, 0x1e293b);
+              addOutlinedBox(stairGroup, railT, railH, railT, ox + railT / 2, yBase + railH / 2, oy + railT / 2, 0x64748b, 1.0, 0x1e293b);
+              addOutlinedBox(stairGroup, railT, railH, railT, ox + lw - railT / 2, yBase + railH / 2, oy + railT / 2, 0x64748b, 1.0, 0x1e293b);
+              addOutlinedBox(stairGroup, railT, railH, railT, ox + railT / 2, yBase + railH / 2, oy + lh - railT / 2, 0x64748b, 1.0, 0x1e293b);
+              addOutlinedBox(stairGroup, railT, railH, railT, ox + lw - railT / 2, yBase + railH / 2, oy + lh - railT / 2, 0x64748b, 1.0, 0x1e293b);
+            } else {
+              // 1층->2층, 2층->3층 연결 교차 계단
+              const totalRise = wallHeight3D + (showAllFloors3D && !isTopFloor ? slabThickness : 0);
+              const landingH = totalRise * 0.5;
+              const landingD = Math.min(1.0, lh * 0.35);
+              const halfW = lw * 0.48;
+
+              // 계단참 (바닥까지 지지대 기둥 연결)
+              addOutlinedBox(stairGroup, lw, 0.14, landingD, 0, yBase + landingH, oy + landingD / 2, 0xfdba74, 1.0, 0x9a3412);
+              const supThick = 0.18;
+              addOutlinedBox(stairGroup, supThick, landingH, supThick, ox + supThick / 2, yBase + landingH / 2, oy + supThick / 2, 0xcbd5e1, 1.0, 0x64748b);
+              addOutlinedBox(stairGroup, supThick, landingH, supThick, ox + lw - supThick / 2, yBase + landingH / 2, oy + supThick / 2, 0xcbd5e1, 1.0, 0x64748b);
+
+              // 하부 계단 (앞 -> 계단참)
+              const steps = 7;
+              const run = lh - landingD;
+              for (let i = 0; i < steps; i++) {
+                const sh = (landingH / steps) * (i + 1);
+                const sz = oy + lh - (run / steps) * (i + 0.5);
+                addOutlinedBox(stairGroup, halfW, sh, run / steps, ox + halfW / 2, yBase + sh / 2, sz, 0xfed7aa, 1.0, 0x9a3412);
+              }
+              // 상부 계단 (계단참 -> 위층 바닥 윗면)
+              for (let i = 0; i < steps; i++) {
+                const sh = landingH + ((totalRise - landingH) / steps) * (i + 1);
+                const sz = oy + landingD + (run / steps) * (i + 0.5);
+                addOutlinedBox(stairGroup, halfW, sh, run / steps, ox + lw - halfW / 2, yBase + sh / 2, sz, 0xfed7aa, 1.0, 0x9a3412);
+              }
+            }
+            stairGroup.position.set(r.x + r.w / 2, 0, r.y + r.h / 2);
+            stairGroup.rotation.y = -(rot * Math.PI) / 180;
+            modelGroup.add(stairGroup);
+          }
+        }
+
+        // 2) 공유벽 중복 제거 벽체
+        const dedupWalls = computeDeduplicatedWalls(floor.rooms);
+        for (const s of dedupWalls) {
+          const len = s.max - s.min;
+          if (len < 0.02) continue;
+          if (s.isH) {
+            addOutlinedBox(modelGroup, len, wallHeight3D, WALL_THICKNESS, (s.min + s.max) / 2, yBase + wallHeight3D / 2, s.pos, wallMatColor, wallOpacity3D);
+          } else {
+            addOutlinedBox(modelGroup, WALL_THICKNESS, wallHeight3D, len, s.pos, yBase + wallHeight3D / 2, (s.min + s.max) / 2, wallMatColor, wallOpacity3D);
+          }
+        }
+
+        // 3) 가벽 (0.16m 두께) & 파티션 (1.2m 높이, 0.06m 두께)
+        for (const wl of floor.walls) {
+          const dx = wl.x2 - wl.x1;
+          const dy = wl.y2 - wl.y1;
+          const len = Math.hypot(dx, dy);
+          if (len < 0.05) continue;
+          const angle = Math.atan2(dy, dx);
+          const isPart = wl.kind === 'partition';
+          const h = isPart ? (wl.height || 1.2) : wallHeight3D;
+          const thick = isPart ? 0.06 : WALL_THICKNESS;
+          const color = isPart ? 0x38bdf8 : wallMatColor;
+          const edge = isPart ? 0x0369a1 : 0x1e293b;
+          const mesh = addOutlinedBox(modelGroup, len, h, thick, (wl.x1 + wl.x2) / 2, yBase + h / 2, (wl.y1 + wl.y2) / 2, color, isPart ? 0.92 : wallOpacity3D, edge);
+          mesh.rotation.y = -angle;
+        }
+        // 4) 문 (벽 두께 0.16m보다 두껍게 만들어 양면에서 선명하게 보이도록 처리)
+        for (const d of floor.doors) {
+          const doorH = 2.1;
+          const doorThick = WALL_THICKNESS + 0.08;
+          const mesh = addOutlinedBox(modelGroup, d.width, doorH, doorThick, d.x, yBase + doorH / 2, d.y, 0x92400e, 1.0, 0x451a03);
+          mesh.rotation.y = -((d.angle || 0) * Math.PI) / 180;
+        }
+      });
+
+      // 모델 중앙 정렬
+      const box = new THREE.Box3().setFromObject(modelGroup);
+      if (!box.isEmpty()) {
+        const center = box.getCenter(new THREE.Vector3());
+        controls3D.target.copy(center);
+      }
+      resize3D();
+    }
+
+    // =========================================================================
+    // 6. UI 업데이트 (층 탭, 속성 패널, 통계)
+    // =========================================================================
+    function renderFloorTabs() {
+      const container = document.getElementById('floorTabs');
+      container.innerHTML = '';
+      floors.sort((a, b) => a.level - b.level).forEach(f => {
+        const btn = document.createElement('button');
+        btn.className = `pill-btn ${f.level === currentFloorLevel ? 'active' : ''}`;
+        btn.textContent = f.name;
+        btn.onclick = () => {
+          currentFloorLevel = f.level;
+          selected = null;
+          mergeSourceId = null;
+          renderFloorTabs();
+          updateInspector();
+          draw2D();
+          if (viewMode === '3d') build3DScene();
+        };
+        container.appendChild(btn);
+      });
+    }
+
+    function setTool(tool) {
+      activeTool = tool;
+      mergeSourceId = null;
+      document.querySelectorAll('[data-tool]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.tool === tool);
+      });
+      const tips = {
+        select: '방/가벽/문을 선택하거나 드래그하세요 (R: 90° 회전)',
+        'move-floor': '드래그해 현재 층의 모든 방·가벽·문을 한꺼번에 이동하세요',
+        pan: '도면을 드래그해 화면을 이동하세요',
+        wall: '시작점을 클릭·드래그해 가벽을 그리세요 (끝점 자석 스냅)',
+        partition: '시작점을 클릭·드래그해 파티션(높이 1200mm)을 그리세요'
+      };
+      statusBadge.textContent = tips[tool] || '도면의 원하는 위치를 클릭해 배치하세요';
+    }
+
+    function updateInspector() {
+      const floor = getCurrentFloor();
+      const emptyEl = document.getElementById('inspectorEmpty');
+      const roomEl = document.getElementById('inspectorRoom');
+      const wallEl = document.getElementById('inspectorWall');
+      const doorEl = document.getElementById('inspectorDoor');
+      const badge = document.getElementById('inspectorTypeBadge');
+
+      emptyEl.classList.add('hidden');
+      roomEl.classList.add('hidden');
+      wallEl.classList.add('hidden');
+      doorEl.classList.add('hidden');
+
+      document.getElementById('bgStatusLabel').textContent = bgImage ? '적용됨' : '없음';
+      document.getElementById('lblBgOpacity').textContent = Math.round(bgOpacity * 100) + '%';
+
+      if (floor) {
+        const totalArea = floor.rooms.reduce((sum, r) => sum + (r.type === '기둥' ? 0 : roomArea(r)), 0);
+        document.getElementById('statRoomCount').textContent = `${floor.rooms.length}개`;
+        document.getElementById('statFloorArea').textContent = `${totalArea.toFixed(3)} ㎡`;
+      }
+
+      if (!selected || !floor) {
+        emptyEl.classList.remove('hidden');
+        badge.textContent = '선택 없음';
+        return;
+      }
+
+      if (selected.kind === 'room') {
+        const r = floor.rooms.find(x => x.id === selected.id);
+        if (!r) { selected = null; emptyEl.classList.remove('hidden'); badge.textContent = '선택 없음'; return; }
+        badge.textContent = r.shape === 'L' ? 'ㄱ자 방' : (r.type === '계단실' ? '계단' : r.type);
+        roomEl.classList.remove('hidden');
+        document.getElementById('propRoomName').value = r.name;
+        document.getElementById('propRoomType').value = r.type;
+        document.getElementById('propRoomW').value = r.w.toFixed(3);
+        document.getElementById('propRoomH').value = r.h.toFixed(3);
+        document.getElementById('propRoomColor').value = r.color || '#dbeafe';
+        document.getElementById('propRoomArea').textContent = `${roomArea(r).toFixed(3)} ㎡`;
+
+        const lFields = document.getElementById('lRoomFields');
+        const wallToggles = document.getElementById('roomWallToggles');
+        if (r.shape === 'L') {
+          lFields.classList.remove('hidden');
+          wallToggles.classList.add('hidden');
+          document.getElementById('propLCutW').value = (r.cutW || r.w * 0.4).toFixed(3);
+          document.getElementById('propLCutH').value = (r.cutH || r.h * 0.45).toFixed(3);
+        } else {
+          lFields.classList.add('hidden');
+          wallToggles.classList.toggle('hidden', r.type === '기둥');
+          const ow = r.openWalls || {};
+          document.getElementById('chkWallTop').checked = !ow.top;
+          document.getElementById('chkWallBottom').checked = !ow.bottom;
+          document.getElementById('chkWallLeft').checked = !ow.left;
+          document.getElementById('chkWallRight').checked = !ow.right;
+          document.getElementById('btnRotateStair').classList.toggle('hidden', r.type !== '계단실');
+        }
+      } else if (selected.kind === 'wall') {
+        const wl = floor.walls.find(x => x.id === selected.id);
+        if (!wl) { selected = null; emptyEl.classList.remove('hidden'); badge.textContent = '선택 없음'; return; }
+        badge.textContent = wl.kind === 'partition' ? '파티션 (1.2m)' : '가벽';
+        wallEl.classList.remove('hidden');
+        document.getElementById('propWallLenInput').value = Math.hypot(wl.x2 - wl.x1, wl.y2 - wl.y1).toFixed(3);
+      } else if (selected.kind === 'door') {
+        const d = floor.doors.find(x => x.id === selected.id);
+        if (!d) { selected = null; emptyEl.classList.remove('hidden'); badge.textContent = '선택 없음'; return; }
+        badge.textContent = '문';
+        doorEl.classList.remove('hidden');
+        document.getElementById('propDoorType').value = d.type;
+        document.getElementById('propDoorWidth').value = d.width.toFixed(3);
+      }
+    }
+
+    // =========================================================================
+    // 7. 이벤트 바인딩
+    // =========================================================================
+    document.querySelectorAll('[data-tool]').forEach(btn => {
+      btn.addEventListener('click', () => setTool(btn.dataset.tool));
+    });
+
+    // 초기화(리셋)
+    document.getElementById('btnResetAll').addEventListener('click', () => {
+      floors = createInitialData();
+      currentFloorLevel = 1;
+      selected = null;
+      mergeSourceId = null;
+      camX = 0; camY = 0; zoom = 1;
+      bgImage = null; bgImageDataUrl = null;
+      currentFileHandle = null;
+      pushHistory();
+      renderFloorTabs();
+      updateInspector();
+      draw2D();
+      if (viewMode === '3d') build3DScene();
+      showToast('빈 1층 도면으로 초기화되었습니다.');
+    });
+
+    // + 층 추가 (삭제된 빈 층 번호 우선 생성, level 및 이름 중복 방지)
+    document.getElementById('btnAddFloor').addEventListener('click', () => {
+      let lvl = 1;
+      while (floors.some(f => Number(f.level) === lvl || f.name === `${lvl}층`)) lvl++;
+      floors.push({ level: lvl, name: `${lvl}층`, rooms: [], walls: [], doors: [] });
+      floors.sort((a, b) => a.level - b.level);
+      currentFloorLevel = lvl;
+      selected = null;
+      pushHistory();
+      renderFloorTabs();
+      updateInspector();
+      draw2D();
+      if (viewMode === '3d') build3DScene();
+      showToast(`${lvl}층이 추가되었습니다.`);
+    });
+
+    // 층 삭제
+    document.getElementById('btnDeleteFloor').addEventListener('click', () => {
+      if (floors.length <= 1) { showToast('최소 1개 층은 유지되어야 합니다.'); return; }
+      floors = floors.filter(f => f.level !== currentFloorLevel);
+      currentFloorLevel = floors[0].level;
+      selected = null;
+      pushHistory();
+      renderFloorTabs();
+      updateInspector();
+      draw2D();
+      if (viewMode === '3d') build3DScene();
+      showToast('선택한 층이 삭제되었습니다.');
+    });
+
+    document.getElementById('chkOverlayBelow').addEventListener('change', (e) => {
+      overlayBelow = e.target.checked;
+      draw2D();
+    });
+
+    document.getElementById('chkSnap').addEventListener('change', (e) => {
+      snapEnabled = e.target.checked;
+    });
+
+    // 2D / 3D 전환
+    document.getElementById('btnView2D').addEventListener('click', () => {
+      viewMode = '2d';
+      wrap2D.classList.remove('hidden');
+      wrap3D.classList.add('hidden');
+      document.getElementById('btnView2D').classList.add('bg-white', 'text-slate-900', 'shadow-sm');
+      document.getElementById('btnView3D').classList.remove('bg-white', 'text-slate-900', 'shadow-sm');
+      resize2D();
+    });
+
+    document.getElementById('btnView3D').addEventListener('click', () => {
+      viewMode = '3d';
+      wrap2D.classList.add('hidden');
+      wrap3D.classList.remove('hidden');
+      document.getElementById('btnView3D').classList.add('bg-white', 'text-slate-900', 'shadow-sm');
+      document.getElementById('btnView2D').classList.remove('bg-white', 'text-slate-900', 'shadow-sm');
+      build3DScene();
+    });
+
+    // 3D 슬라이더
+    document.getElementById('btn3DAllFloors').addEventListener('click', () => {
+      showAllFloors3D = true;
+      document.getElementById('btn3DAllFloors').classList.add('bg-white', 'text-slate-900', 'shadow-sm');
+      document.getElementById('btn3DAllFloors').classList.remove('text-slate-600');
+      document.getElementById('btn3DCurFloor').classList.remove('bg-white', 'text-slate-900', 'shadow-sm');
+      document.getElementById('btn3DCurFloor').classList.add('text-slate-600');
+      if (viewMode === '3d') build3DScene();
+    });
+    document.getElementById('btn3DCurFloor').addEventListener('click', () => {
+      showAllFloors3D = false;
+      document.getElementById('btn3DCurFloor').classList.add('bg-white', 'text-slate-900', 'shadow-sm');
+      document.getElementById('btn3DCurFloor').classList.remove('text-slate-600');
+      document.getElementById('btn3DAllFloors').classList.remove('bg-white', 'text-slate-900', 'shadow-sm');
+      document.getElementById('btn3DAllFloors').classList.add('text-slate-600');
+      if (viewMode === '3d') build3DScene();
+    });
+    document.getElementById('rangeWallHeight').addEventListener('input', (e) => {
+      wallHeight3D = parseFloat(e.target.value);
+      document.getElementById('lblWallHeight').textContent = `${wallHeight3D.toFixed(3)}m`;
+      if (viewMode === '3d') build3DScene();
+    });
+    document.getElementById('rangeWallOpacity').addEventListener('input', (e) => {
+      wallOpacity3D = parseFloat(e.target.value);
+      document.getElementById('lblWallOpacity').textContent = `${Math.round(wallOpacity3D * 100)}%`;
+      if (viewMode === '3d') build3DScene();
+    });
+    document.getElementById('rangeExplode').addEventListener('input', (e) => {
+      explodeGap3D = parseFloat(e.target.value);
+      document.getElementById('lblExplode').textContent = `${explodeGap3D.toFixed(1)}m`;
+      if (viewMode === '3d') build3DScene();
+    });
+
+    // 줌 버튼
+    document.getElementById('btnZoomIn').addEventListener('click', () => { zoom = Math.min(4.5, zoom * 1.15); draw2D(); });
+    document.getElementById('btnZoomOut').addEventListener('click', () => { zoom = Math.max(0.25, zoom / 1.15); draw2D(); });
+    document.getElementById('btnZoomReset').addEventListener('click', () => { camX = 0; camY = 0; zoom = 1; draw2D(); });
+
+    // 실행취소 / 다시실행
+    document.getElementById('btnUndo').addEventListener('click', () => restoreHistory(historyIdx - 1));
+    document.getElementById('btnRedo').addEventListener('click', () => restoreHistory(historyIdx + 1));
+
+    // 방 속성 입력
+    document.getElementById('propRoomName').addEventListener('input', (e) => {
+      const r = getCurrentFloor()?.rooms.find(x => x.id === selected?.id);
+      if (r) { r.name = e.target.value; draw2D(); }
+    });
+    document.getElementById('propRoomType').addEventListener('change', (e) => {
+      const r = getCurrentFloor()?.rooms.find(x => x.id === selected?.id);
+      if (r) { r.type = e.target.value; pushHistory(); updateInspector(); draw2D(); if (viewMode === '3d') build3DScene(); }
+    });
+    document.getElementById('propRoomW').addEventListener('change', (e) => {
+      const r = getCurrentFloor()?.rooms.find(x => x.id === selected?.id);
+      const val = parseFloat(e.target.value);
+      if (r && !isNaN(val)) {
+        r.w = Number(Math.max(r.type === '기둥' ? 0.2 : 0.5, val).toFixed(3));
+        pushHistory(); updateInspector(); draw2D(); if (viewMode === '3d') build3DScene();
+      }
+    });
+    document.getElementById('propRoomH').addEventListener('change', (e) => {
+      const r = getCurrentFloor()?.rooms.find(x => x.id === selected?.id);
+      const val = parseFloat(e.target.value);
+      if (r && !isNaN(val)) {
+        r.h = Number(Math.max(r.type === '기둥' ? 0.2 : 0.5, val).toFixed(3));
+        pushHistory(); updateInspector(); draw2D(); if (viewMode === '3d') build3DScene();
+      }
+    });
+    document.getElementById('propLCutW').addEventListener('change', (e) => {
+      const r = getCurrentFloor()?.rooms.find(x => x.id === selected?.id);
+      const val = parseFloat(e.target.value);
+      if (r && r.shape === 'L' && !isNaN(val)) {
+        r.cutW = Number(Math.min(Math.max(0.2, val), r.w - 0.2).toFixed(3));
+        pushHistory(); updateInspector(); draw2D(); if (viewMode === '3d') build3DScene();
+      }
+    });
+    document.getElementById('propLCutH').addEventListener('change', (e) => {
+      const r = getCurrentFloor()?.rooms.find(x => x.id === selected?.id);
+      const val = parseFloat(e.target.value);
+      if (r && r.shape === 'L' && !isNaN(val)) {
+        r.cutH = Number(Math.min(Math.max(0.2, val), r.h - 0.2).toFixed(3));
+        pushHistory(); updateInspector(); draw2D(); if (viewMode === '3d') build3DScene();
+      }
+    });
+    document.getElementById('propRoomColor').addEventListener('input', (e) => {
+      const r = getCurrentFloor()?.rooms.find(x => x.id === selected?.id);
+      if (r) { r.color = e.target.value; draw2D(); if (viewMode === '3d') build3DScene(); }
+    });
+
+    // 개별 벽 토글
+    [['chkWallTop', 'top'], ['chkWallBottom', 'bottom'], ['chkWallLeft', 'left'], ['chkWallRight', 'right']].forEach(([id, dir]) => {
+      document.getElementById(id).addEventListener('change', (e) => {
+        const r = getCurrentFloor()?.rooms.find(x => x.id === selected?.id);
+        if (!r) return;
+        if (!r.openWalls) r.openWalls = {};
+        r.openWalls[dir] = !e.target.checked;
+        pushHistory(); draw2D(); if (viewMode === '3d') build3DScene();
+      });
+    });
+
+    // 분할 & 병합
+    document.getElementById('btnSplitH').addEventListener('click', () => {
+      const floor = getCurrentFloor();
+      const r = floor?.rooms.find(x => x.id === selected?.id);
+      if (!r || r.shape === 'L' || r.h < 1.0) { showToast('세로 1m 이상 직사각형 방만 분할됩니다.'); return; }
+      const h1 = Number((r.h / 2).toFixed(3));
+      const h2 = Number((r.h - h1).toFixed(3));
+      r.h = h1;
+      floor.rooms.push({ ...r, id: nextId('r'), y: Number((r.y + h1).toFixed(3)), h: h2, name: `${r.name} 2`, openWalls: {} });
+      pushHistory(); updateInspector(); draw2D(); if (viewMode === '3d') build3DScene();
+    });
+
+    document.getElementById('btnSplitV').addEventListener('click', () => {
+      const floor = getCurrentFloor();
+      const r = floor?.rooms.find(x => x.id === selected?.id);
+      if (!r || r.shape === 'L' || r.w < 1.0) { showToast('가로 1m 이상 직사각형 방만 분할됩니다.'); return; }
+      const w1 = Number((r.w / 2).toFixed(3));
+      const w2 = Number((r.w - w1).toFixed(3));
+      r.w = w1;
+      floor.rooms.push({ ...r, id: nextId('r'), x: Number((r.x + w1).toFixed(3)), w: w2, name: `${r.name} 2`, openWalls: {} });
+      pushHistory(); updateInspector(); draw2D(); if (viewMode === '3d') build3DScene();
+    });
+
+    document.getElementById('btnMergeRoom').addEventListener('click', () => {
+      if (selected?.kind === 'room') {
+        mergeSourceId = selected.id;
+        showToast('병합할 다른 직사각형 방을 클릭하세요.');
+        draw2D();
+      }
+    });
+
+    // 가벽 길이 직접 입력
+    document.getElementById('propWallLenInput').addEventListener('change', (e) => {
+      const wl = getCurrentFloor()?.walls.find(x => x.id === selected?.id);
+      const newLen = parseFloat(e.target.value);
+      if (!wl || isNaN(newLen) || newLen < 0.1) return;
+      const dx = wl.x2 - wl.x1;
+      const dy = wl.y2 - wl.y1;
+      const angle = Math.atan2(dy, dx);
+      wl.x2 = Number((wl.x1 + Math.cos(angle) * newLen).toFixed(3));
+      wl.y2 = Number((wl.y1 + Math.sin(angle) * newLen).toFixed(3));
+      pushHistory(); updateInspector(); draw2D(); if (viewMode === '3d') build3DScene();
+    });
+
+    // 문 속성
+    document.getElementById('propDoorType').addEventListener('change', (e) => {
+      const d = getCurrentFloor()?.doors.find(x => x.id === selected?.id);
+      if (d) { d.type = e.target.value; pushHistory(); draw2D(); if (viewMode === '3d') build3DScene(); }
+    });
+    document.getElementById('propDoorWidth').addEventListener('change', (e) => {
+      const d = getCurrentFloor()?.doors.find(x => x.id === selected?.id);
+      const val = parseFloat(e.target.value);
+      if (d && !isNaN(val)) { d.width = Number(Math.max(0.4, Math.min(4.0, val)).toFixed(3)); pushHistory(); draw2D(); if (viewMode === '3d') build3DScene(); }
+    });
+
+    // 회전 / 반전 / 삭제 공통 함수
+    function rotateSelected() {
+      const floor = getCurrentFloor();
+      if (!selected || !floor) return;
+      if (selected.kind === 'room') {
+        const r = floor.rooms.find(x => x.id === selected.id);
+        if (r && r.shape === 'L') {
+          r.rot = ((r.rot || 0) + 90) % 360;
+        } else if (r && r.type === '계단실') {
+          const cx = r.x + r.w / 2;
+          const cy = r.y + r.h / 2;
+          const oldW = r.w;
+          r.w = r.h;
+          r.h = oldW;
+          r.x = Number((cx - r.w / 2).toFixed(3));
+          r.y = Number((cy - r.h / 2).toFixed(3));
+          r.rot = ((r.rot || 0) + 90) % 360;
+        }
+      } else if (selected.kind === 'wall') {
+        const wl = floor.walls.find(x => x.id === selected.id);
+        if (wl) {
+          const cx = (wl.x1 + wl.x2) / 2, cy = (wl.y1 + wl.y2) / 2;
+          const dx1 = wl.x1 - cx, dy1 = wl.y1 - cy;
+          wl.x1 = Number((cx - dy1).toFixed(3)); wl.y1 = Number((cy + dx1).toFixed(3));
+          wl.x2 = Number((cx + dy1).toFixed(3)); wl.y2 = Number((cy - dx1).toFixed(3));
+        }
+      } else if (selected.kind === 'door') {
+        const d = floor.doors.find(x => x.id === selected.id);
+        if (d) d.angle = ((d.angle || 0) + 90) % 360;
+      }
+      pushHistory();
+      updateInspector();
+      draw2D();
+      if (viewMode === '3d') build3DScene();
+    }
+
+    function deleteSelected() {
+      const floor = getCurrentFloor();
+      if (!selected || !floor) return;
+      if (selected.kind === 'room') floor.rooms = floor.rooms.filter(x => x.id !== selected.id);
+      else if (selected.kind === 'wall') floor.walls = floor.walls.filter(x => x.id !== selected.id);
+      else if (selected.kind === 'door') floor.doors = floor.doors.filter(x => x.id !== selected.id);
+      selected = null;
+      pushHistory();
+      updateInspector();
+      draw2D();
+      if (viewMode === '3d') build3DScene();
+    }
+
+    document.getElementById('btnRotateRoom').addEventListener('click', rotateSelected);
+    document.getElementById('btnRotateStair').addEventListener('click', rotateSelected);
+    document.getElementById('btnRotateWall').addEventListener('click', rotateSelected);
+    document.getElementById('btnRotateDoor').addEventListener('click', rotateSelected);
+    document.getElementById('btnDeleteSelected').addEventListener('click', deleteSelected);
+    document.getElementById('btnDeleteWall').addEventListener('click', deleteSelected);
+    document.getElementById('btnDeleteDoor').addEventListener('click', deleteSelected);
+
+    document.getElementById('btnFlipDoorX').addEventListener('click', () => {
+      const d = getCurrentFloor()?.doors.find(x => x.id === selected?.id);
+      if (d) { d.flipX = !d.flipX; pushHistory(); draw2D(); if (viewMode === '3d') build3DScene(); }
+    });
+    document.getElementById('btnFlipDoorY').addEventListener('click', () => {
+      const d = getCurrentFloor()?.doors.find(x => x.id === selected?.id);
+      if (d) { d.flipY = !d.flipY; pushHistory(); draw2D(); if (viewMode === '3d') build3DScene(); }
+    });
+
+    // 키보드 단축키 (R 회전, Delete 삭제, Ctrl+Z 실행취소, 방향키 미세 이동)
+    window.addEventListener('keydown', (e) => {
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
+      if (e.key === 'r' || e.key === 'R' || e.key === 'ㄱ') rotateSelected();
+      else if (e.key === 'Delete' || e.key === 'Backspace') deleteSelected();
+      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        restoreHistory(historyIdx - 1);
+      } else if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key) && selected) {
+        e.preventDefault();
+        const floor = getCurrentFloor();
+        if (!floor) return;
+        const step = e.shiftKey ? 0.001 : (e.altKey ? 0.1 : 0.01);
+        let dx = 0, dy = 0;
+        if (e.key === 'ArrowLeft') dx = -step;
+        if (e.key === 'ArrowRight') dx = step;
+        if (e.key === 'ArrowUp') dy = -step;
+        if (e.key === 'ArrowDown') dy = step;
+
+        if (selected.kind === 'room') {
+          const r = floor.rooms.find(x => x.id === selected.id);
+          if (r) {
+            r.x = Number((r.x + dx).toFixed(3));
+            r.y = Number((r.y + dy).toFixed(3));
+          }
+        } else if (selected.kind === 'wall') {
+          const wl = floor.walls.find(x => x.id === selected.id);
+          if (wl) {
+            wl.x1 = Number((wl.x1 + dx).toFixed(3));
+            wl.y1 = Number((wl.y1 + dy).toFixed(3));
+            wl.x2 = Number((wl.x2 + dx).toFixed(3));
+            wl.y2 = Number((wl.y2 + dy).toFixed(3));
+          }
+        } else if (selected.kind === 'door') {
+          const d = floor.doors.find(x => x.id === selected.id);
+          if (d) {
+            d.x = Number((d.x + dx).toFixed(3));
+            d.y = Number((d.y + dy).toFixed(3));
+          }
+        }
+        draw2D();
+        if (viewMode === '3d') build3DScene();
+      }
+    });
+
+    // 배경 도면 불러오기 / 투명도 / 제거
+    document.getElementById('btnBgImage').addEventListener('click', () => document.getElementById('fileLoadBg').click());
+    document.getElementById('fileLoadBg').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => {
+          bgImage = img;
+          bgImageDataUrl = ev.target.result;
+          updateInspector();
+          draw2D();
+          showToast('배경 도면이 추가되었습니다.');
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+      e.target.value = '';
+    });
+    document.getElementById('rangeBgOpacity').addEventListener('input', (e) => {
+      bgOpacity = parseFloat(e.target.value);
+      document.getElementById('lblBgOpacity').textContent = Math.round(bgOpacity * 100) + '%';
+      draw2D();
+    });
+    document.getElementById('btnClearBg').addEventListener('click', () => {
+      bgImage = null; bgImageDataUrl = null;
+      updateInspector(); draw2D();
+      showToast('배경 도면이 제거되었습니다.');
+    });
+
+    // JSON 저장 (불러온 파일 덮어쓰기 지원 + 배경 도면 포함)
+    async function saveJsonFile() {
+      const payload = JSON.stringify({
+        app: '쌍마판넬 사무실 시뮬레이터',
+        savedAt: new Date().toISOString(),
+        floors,
+        bgImageDataUrl,
+        bgOpacity
+      }, null, 2);
+
+      if (currentFileHandle && window.showSaveFilePicker) {
+        try {
+          const writable = await currentFileHandle.createWritable();
+          await writable.write(payload);
+          await writable.close();
+          showToast(`덮어쓰기 저장 완료: ${lastFileName}`);
+          return;
+        } catch (err) {
+          console.warn(err);
+        }
+      }
+
+      if (window.showSaveFilePicker) {
+        try {
+          const handle = await window.showSaveFilePicker({
+            suggestedName: lastFileName,
+            types: [{ description: 'JSON 파일', accept: { 'application/json': ['.json'] } }]
+          });
+          currentFileHandle = handle;
+          lastFileName = handle.name;
+          const writable = await handle.createWritable();
+          await writable.write(payload);
+          await writable.close();
+          showToast(`저장 완료: ${lastFileName}`);
+          return;
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+        }
+      }
+
+      const blob = new Blob([payload], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = lastFileName;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('JSON 파일이 저장되었습니다.');
+    }
+
+    function applyLoadedJson(data) {
+      if (!data || !Array.isArray(data.floors) || data.floors.length === 0) {
+        showToast('올바른 시뮬레이터 JSON 파일이 아닙니다.');
+        return;
+      }
+      floors = data.floors.map((f, idx) => {
+        const parsedFromName = parseInt(String(f.name || '').replace(/[^0-9]/g, ''), 10);
+        const level = Number.isFinite(Number(f.level)) && Number(f.level) > 0
+          ? Number(f.level)
+          : (Number.isFinite(parsedFromName) && parsedFromName > 0 ? parsedFromName : idx + 1);
+        return {
+          ...f,
+          level,
+          name: f.name || `${level}층`,
+          rooms: Array.isArray(f.rooms) ? f.rooms : [],
+          walls: Array.isArray(f.walls) ? f.walls : [],
+          doors: Array.isArray(f.doors) ? f.doors : []
+        };
+      });
+      floors.sort((a, b) => a.level - b.level);
+      ensureUniqueIds(floors);
+      currentFloorLevel = floors[0].level;
+      selected = null;
+      mergeSourceId = null;
+      bgOpacity = typeof data.bgOpacity === 'number' ? data.bgOpacity : 0.4;
+      document.getElementById('rangeBgOpacity').value = bgOpacity;
+
+      if (data.bgImageDataUrl) {
+        const img = new Image();
+        img.onload = () => { bgImage = img; bgImageDataUrl = data.bgImageDataUrl; updateInspector(); draw2D(); };
+        img.src = data.bgImageDataUrl;
+      } else {
+        bgImage = null; bgImageDataUrl = null;
+      }
+
+      pushHistory();
+      renderFloorTabs();
+      updateInspector();
+      draw2D();
+      if (viewMode === '3d') build3DScene();
+      showToast('불러오기가 완료되었습니다.');
+    }
+
+    async function loadJsonFile() {
+      if (window.showOpenFilePicker) {
+        try {
+          const [handle] = await window.showOpenFilePicker({
+            types: [{ description: 'JSON 파일', accept: { 'application/json': ['.json'] } }]
+          });
+          currentFileHandle = handle;
+          lastFileName = handle.name;
+          const file = await handle.getFile();
+          const text = await file.text();
+          applyLoadedJson(JSON.parse(text));
+          return;
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+        }
+      }
+      document.getElementById('fileLoadJson').click();
+    }
+
+    document.getElementById('fileLoadJson').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      lastFileName = file.name;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        try { applyLoadedJson(JSON.parse(ev.target.result)); }
+        catch { showToast('JSON 파일을 읽을 수 없습니다.'); }
+      };
+      reader.readAsText(file);
+      e.target.value = '';
+    });
+
+    document.getElementById('btnSaveJson').addEventListener('click', saveJsonFile);
+    document.getElementById('btnSaveJsonMobile').addEventListener('click', saveJsonFile);
+    document.getElementById('btnLoadJson').addEventListener('click', loadJsonFile);
+    document.getElementById('btnLoadJsonMobile').addEventListener('click', loadJsonFile);
+
+    // PNG 저장
+    document.getElementById('btnExportPng').addEventListener('click', () => {
+      const target = viewMode === '3d' && renderer3D ? renderer3D.domElement : canvas2D;
+      const a = document.createElement('a');
+      a.download = `쌍마판넬_${viewMode.toUpperCase()}_${Date.now()}.png`;
+      a.href = target.toDataURL('image/png');
+      a.click();
+      showToast('PNG 이미지로 저장했습니다.');
+    });
+
+    // 리사이즈 및 초기 실행
+    window.addEventListener('resize', () => { resize2D(); if (viewMode === '3d') resize3D(); });
+    window.addEventListener('load', () => {
+      pushHistory();
+      renderFloorTabs();
+      updateInspector();
+      resize2D();
+    });
+  </script>
+</body>
+</html>
